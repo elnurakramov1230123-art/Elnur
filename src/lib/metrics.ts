@@ -69,7 +69,7 @@ export async function summary(p: Period) {
 
 export async function daily(days = 30) {
   return q<{ day: string; revenue: string; orders: string; ad_cents: string }>(
-    `WITH d AS (SELECT generate_series((now() AT TIME ZONE 'Asia/Tashkent')::date - ($1::int - 1), (now() AT TIME ZONE 'Asia/Tashkent')::date, '1 day')::date day)
+    `WITH d AS (SELECT generate_series((now() AT TIME ZONE 'Asia/Tashkent')::date - ($1::int - 1), (now() AT TIME ZONE 'Asia/Tashkent')::date, '1 day')::date AS day)
      SELECT d.day::text,
        COALESCE((SELECT SUM(amount_tiyin)/100 FROM payme_transactions t WHERE t.mode='live' AND t.state=2 AND (to_timestamp(t.perform_time/1000.0) AT TIME ZONE 'Asia/Tashkent')::date=d.day),0) revenue,
        (SELECT COUNT(*) FROM orders o WHERE o.paid_at IS NOT NULL AND (o.paid_at AT TIME ZONE 'Asia/Tashkent')::date=d.day) orders,

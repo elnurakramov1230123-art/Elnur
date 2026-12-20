@@ -51,6 +51,8 @@ export async function notify(kind: string, data: any) {
       `Готово! Все фото также в личном кабинете: ${config().APP_URL}/account\nБудем благодарны за честный отзыв (1–5 ⭐) — просто ответьте на это сообщение.\nХотите примерить новую причёску или цвет волос по этим же фото? Напишите «примерка».`,
     );
     await q(`INSERT INTO funnel_events(order_id, step, channel) VALUES ($1,'delivered','telegram')`, [o.id]);
+  } else if (kind === "payment_received") {
+    await sendMessage(chat, `Оплата заказа №${o.number} получена ✅ Начинаем создавать фото — пришлём их сюда, обычно в течение часа.`);
   } else if (kind === "order_delayed") {
     await sendMessage(chat, `Заказ №${o.number}: часть фото не прошла нашу проверку качества, мы перегенерируем их. Если не получится — вернём деньги за заказ.`);
   } else if (kind === "payment_reminder" && o.status === "awaiting_payment") {

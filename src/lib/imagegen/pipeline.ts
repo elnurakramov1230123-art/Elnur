@@ -36,7 +36,7 @@ export async function runGeneration(orderId: string): Promise<Outcome> {
   if (!o0) throw new Error("order not found");
   if (!["paid", "qa_failed", "generating"].includes(o0.status)) return { status: "skipped", made: 0, failed: 0 };
   const order = await tx((c) => transition(c, orderId, "generating", "agent:photographer"));
-  await q(`UPDATE orders SET attempts=attempts+1 WHERE id=$1`, [orderId]);
+  const run = Number((await one<{ attempts: number }>(`UPDATE orders SET attempts=attempts+1 WHERE id=$1 RETURNING attempts`, [orderId]))!.attempts);
 
   const tariff = (await getTariff(order.tariff_code))!;
   const styles = new Map((await listStyles()).map((s) => [s.code, s]));
@@ -63,7 +63,7 @@ export async function runGeneration(orderId: string): Promise<Outcome> {
     for (let attempt = 0; attempt < MAX_ATTEMPTS_PER_IMAGE && !ok; attempt++) {
       let ledger: string;
       try {
-        ledger = await reserve("generation", unitCost, `order:${orderId}`, `gen:${orderId}:${slot}:${attempt}:${order.attempts}`, { slot, attempt });
+        ledger = await reserve("generation", unitCost, `order:${orderId}`, `gen:${orderId}:${slot}:${attempt}:${run}`, { slot, attempt });
       } catch (e) {
         if (e instanceof SpendBlocked) {
           await tx((c) => transition(c, orderId, "paid", "agent:photographer", { blocked: e.reason }));
@@ -98,13 +98,13 @@ export async function runGeneration(orderId: string): Promise<Outcome> {
 
   if (failed === 0) {
     await tx((c) => transition(c, orderId, "delivered", "agent:photographer", { made }));
-    await enqueueNotify("order_ready", { orderId }, `ready-${orderId}-${order.attempts}`);
+    await enqueueNotify("order_ready", { orderId }, `ready-${orderId}-${run}`);
     return { status: "delivered", made, failed };
   }
   await tx((c) => transition(c, orderId, "qa_failed", "agent:photographer", { made, failed }));
   await q(`UPDATE orders SET error=$2 WHERE id=$1`, [orderId, `${failed} of ${slots.length} images failed QA`]);
-  if (order.attempts >= 2) await escalate("generation", orderId, `${failed} из ${slots.length} фото не прошли проверку качества после повторов`);
-  await enqueueNotify("order_delayed", { orderId }, `delayed-${orderId}-${order.attempts}`);
+  if (run >= 2) await escalate("generation", orderId, `${failed} из ${slots.length} фото не прошли проверку качества после повторов`);
+  await enqueueNotify("order_delayed", { orderId }, `delayed-${orderId}-${run}`);
   return { status: "qa_failed", made, failed };
 }
 

@@ -10,8 +10,8 @@
   --ok: #3f7a4f;
   --err: #a33b32;
   --radius: 18px;
-  --serif: var(--font-serif), "Cormorant Garamond", Georgia, serif;
-  --sans: var(--font-sans), "Manrope", system-ui, sans-serif;
+  --serif: "Cormorant Garamond", Georgia, serif;
+  --sans: "Manrope", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -147,3 +147,16 @@ footer a { margin-right: 18px; }
 .reveal { animation: rise .7s ease both; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+.logo { white-space: nowrap; }
+a.look { text-decoration: none; }
+.look { display: flex; flex-direction: column; width: 100%; }
+@media (max-width: 760px) {
+  .nav .container { height: 60px; }
+  .nav-links { gap: 12px; }
+  .nav-links .btn { display: none; }
+  .hero { padding: 40px 0 30px; }
+  .hero-art { max-width: 100%; aspect-ratio: 5/4; border-radius: 160px 160px var(--radius) var(--radius); }
+  section { padding: 56px 0; }
+  .chat-fab { right: 14px; bottom: 14px; padding: 12px 18px; }
+}

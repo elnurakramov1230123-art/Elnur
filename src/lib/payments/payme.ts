@@ -81,7 +81,15 @@ async function cancelExpired(c: PoolClient, t: Tx, now: number) {
   await audit("payme", "payme.timeout", t.order_id, { payme_id: t.payme_id }, c);
 }
 
+const EXPIRED = Symbol("expired");
+
 export async function handle(method: string, params: any, now = Date.now()): Promise<unknown> {
+  const r = await dispatch(method, params, now);
+  if (r === EXPIRED) throw E.cantPerform();
+  return r;
+}
+
+async function dispatch(method: string, params: any, now: number): Promise<unknown> {
   switch (method) {
     case "CheckPerformTransaction":
       return tx(async (c) => {
@@ -99,7 +107,7 @@ export async function handle(method: string, params: any, now = Date.now()): Pro
           if (existing.state !== 1) throw E.cantPerform();
           if (now - Number(existing.create_time) > TIMEOUT_MS) {
             await cancelExpired(c, existing, now);
-            throw E.cantPerform();
+            return EXPIRED; // commit the cancellation, then report the error
           }
           return { create_time: Number(existing.create_time), transaction: existing.payme_id, state: existing.state };
         }
@@ -125,7 +133,7 @@ export async function handle(method: string, params: any, now = Date.now()): Pro
         if (t.state !== 1) throw E.cantPerform();
         if (now - Number(t.create_time) > TIMEOUT_MS) {
           await cancelExpired(c, t, now);
-          throw E.cantPerform();
+          return EXPIRED;
         }
         const o = await one<Order>(`SELECT * FROM orders WHERE id=$1 FOR UPDATE`, [t.order_id], c);
         if (!o || o.status !== "awaiting_payment" || Number(o.amount_tiyin) !== Number(t.amount_tiyin)) throw E.cantPerform();
@@ -134,6 +142,7 @@ export async function handle(method: string, params: any, now = Date.now()): Pro
         await q(`INSERT INTO funnel_events(order_id, customer_id, step, channel) VALUES ($1,$2,'paid',$3)`, [o.id, o.customer_id, o.channel], c);
         return { transaction: t.payme_id, perform_time: now, state: 2 };
       }).then(async (r) => {
+        if (r === EXPIRED) return r;
         // Outside the DB transaction: enqueue generation + notify. Idempotent by jobId.
         const t = await one<Tx>(`SELECT order_id FROM payme_transactions WHERE payme_id=$1`, [params.id]);
         if (t) await onPaid(t.order_id).catch((e) => console.error("onPaid", e));
@@ -224,7 +233,11 @@ export async function checkoutUrl(order: Pick<Order, "id" | "amount_tiyin">, lan
 }
 
 // Hook set by the worker/queue layer to avoid a circular import.
-let onPaidHook: (orderId: string) => Promise<void> = async () => {};
+let onPaidHook: (orderId: string) => Promise<void> = async (orderId) => {
+  const { enqueueGeneration, enqueueNotify } = await import("../queue");
+  await enqueueGeneration(orderId);
+  await enqueueNotify("payment_received", { orderId }, `paid-${orderId}`);
+};
 export function setOnPaid(fn: (orderId: string) => Promise<void>) {
   onPaidHook = fn;
 }
