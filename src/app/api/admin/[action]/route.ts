@@ -35,7 +35,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
     }
     if (action === "totp-enroll") {
       const r = await beginTotpEnrolment();
-      return r ? json({ secret: r.secret, url: otpauthUrl(r.secret, r.email) }) : json({ error: "forbidden" }, 403);
+      if (!r) return json({ error: "forbidden" }, 403);
+      const url = otpauthUrl(r.secret, r.email);
+      // QR rendered on the server as an SVG string: the secret never goes to a third-party QR service.
+      const QR = await import("qrcode");
+      const qr = await QR.toString(url, { type: "svg", margin: 1, width: 220 });
+      return json({ secret: r.secret, url, qr });
     }
     if (action === "totp") {
       if (!(await allow(`admin-totp:${ip}`, 10, 900))) return json({ error: "rate_limited" }, 429);

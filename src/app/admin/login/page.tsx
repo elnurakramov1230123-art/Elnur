@@ -4,7 +4,7 @@ import { adminPost } from "@/components/admin/Action";
 
 export default function AdminLogin() {
   const [stage, setStage] = useState<"password" | "enroll" | "code">("password");
-  const [enroll, setEnroll] = useState<{ secret: string; url: string } | null>(null);
+  const [enroll, setEnroll] = useState<{ secret: string; url: string; qr?: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   async function login(e: React.FormEvent<HTMLFormElement>) {
@@ -45,7 +45,9 @@ export default function AdminLogin() {
       )}
       {stage === "enroll" && enroll && (
         <div className="card">
-          <p><b>Включите двухфакторную защиту.</b> Откройте Google Authenticator (или аналог), добавьте ключ вручную:</p>
+          <p><b>Включите двухфакторную защиту.</b> В Google Authenticator нажмите «+» → «Сканировать QR-код»:</p>
+          {enroll.qr && <div style={{ background: "#fff", padding: 8, width: 236, borderRadius: 12 }} dangerouslySetInnerHTML={{ __html: enroll.qr }} />}
+          <p className="small muted">Или добавьте ключ вручную:</p>
           <p style={{ fontFamily: "monospace", fontSize: "1.1rem", wordBreak: "break-all" }}>{enroll.secret}</p>
           <p className="small muted">Или ссылка для приложения: <a href={enroll.url}>{enroll.url.slice(0, 40)}…</a></p>
           <button className="btn" onClick={() => setStage("code")}>Ключ добавлен</button>

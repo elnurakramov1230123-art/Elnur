@@ -9,7 +9,7 @@ services:
     runtime: node
     plan: free
     region: frankfurt
-    autoDeployTrigger: "off"
+    autoDeployTrigger: commit
     buildCommand: npm ci && npm run build
     startCommand: sh scripts/render-start.sh
     healthCheckPath: /api/health

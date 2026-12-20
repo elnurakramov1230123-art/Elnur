@@ -34,6 +34,8 @@ h3 { font-size: 1.6rem; }
 .nav-links { display: flex; gap: 26px; align-items: center; font-size: .92rem; }
 .nav-links a { text-decoration: none; color: var(--muted); transition: color .2s; }
 .nav-links a:hover { color: var(--ink); }
+.nav-links a.btn { color: var(--paper); }
+.nav-links a.btn:hover { color: var(--paper); }
 @media (max-width: 760px) { .nav-links .hide-m { display: none; } }
 
 /* buttons */
