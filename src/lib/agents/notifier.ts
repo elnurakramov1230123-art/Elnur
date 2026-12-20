@@ -1,6 +1,6 @@
 import { one, q } from "../db";
 import { getSecret } from "../secrets";
-import { sendMessage, sendPhotos } from "../telegram/api";
+import { sendMessage, sendPhotos, sendFileWithButtons } from "../telegram/api";
 import { readOrderFile } from "../storage";
 import { resultFiles } from "../imagegen/pipeline";
 import { checkoutUrl } from "../payments/payme";
@@ -27,6 +27,7 @@ async function instagram(kind: string, data: any) {
 
 export async function notify(kind: string, data: any) {
   if (kind === "ig_message" || kind === "ig_comment") return instagram(kind, data);
+  if (kind === "card_receipt") return cardReceiptToOwner(data.paymentId);
   if (kind === "owner_alert" || kind === "owner_report") {
     const chat = await getSecret("telegram_owner_chat_id");
     if (chat) await sendMessage(chat, String(data.text).slice(0, 4000));
@@ -55,9 +56,32 @@ export async function notify(kind: string, data: any) {
     await sendMessage(chat, `Оплата заказа №${o.number} получена ✅ Начинаем создавать фото — пришлём их сюда, обычно в течение часа.`);
   } else if (kind === "order_delayed") {
     await sendMessage(chat, `Заказ №${o.number}: часть фото не прошла нашу проверку качества, мы перегенерируем их. Если не получится — вернём деньги за заказ.`);
+  } else if (kind === "card_rejected") {
+    await sendMessage(chat, `Мы не нашли перевод по заказу №${o.number}. Проверьте, что сумма и карта указаны верно, и пришлите чек ещё раз. Если деньги списались — напишите нам, разберёмся.`);
   } else if (kind === "payment_reminder" && o.status === "awaiting_payment") {
     const full = await one(`SELECT id, amount_tiyin FROM orders WHERE id=$1`, [o.id]);
     const url = await checkoutUrl(full!, o.lang);
     if (url) await sendMessage(chat, `Напоминаем: заказ №${o.number} ждёт оплаты. Если передумали — ничего делать не нужно, фото удалятся автоматически.`, { reply_markup: { inline_keyboard: [[{ text: "Оплатить через Payme", url }]] } });
   }
+}
+
+/** Receipt goes to the owner with Confirm/Reject. Without an owner chat it waits in the admin panel. */
+async function cardReceiptToOwner(paymentId: string) {
+  const p = await one<{ id: string; order_id: string; amount_tiyin: string; receipt_file_id: string; number: string; channel: string; created_at: Date }>(
+    `SELECT cp.*, o.number FROM card_payments cp JOIN orders o ON o.id=cp.order_id WHERE cp.id=$1 AND cp.status='pending'`,
+    [paymentId],
+  );
+  if (!p) return;
+  const chat = await getSecret("telegram_owner_chat_id");
+  if (!chat) return;
+  const file = await readOrderFile(p.order_id, p.receipt_file_id);
+  if (!file) return;
+  const amount = new Intl.NumberFormat("ru-RU").format(Number(p.amount_tiyin) / 100);
+  await sendFileWithButtons(
+    chat,
+    file,
+    `💳 Чек по заказу №${p.number}\nОжидаемая сумма: ${amount} сум\n\nПроверьте поступление в вашем банке. Подтверждайте только если деньги пришли: чек можно подделать.`,
+    [[{ text: "✅ Деньги пришли", callback_data: `cardok:${p.id}` }, { text: "❌ Не пришли", callback_data: `cardno:${p.id}` }]],
+  );
+  await q(`UPDATE card_payments SET owner_alerted=true WHERE id=$1`, [p.id]);
 }

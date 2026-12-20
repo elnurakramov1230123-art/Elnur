@@ -244,3 +244,7 @@ export function setOnPaid(fn: (orderId: string) => Promise<void>) {
 async function onPaid(orderId: string) {
   await onPaidHook(orderId);
 }
+/** Same post-payment step for any payment method (Payme or confirmed card transfer). */
+export async function runOnPaid(orderId: string) {
+  await onPaidHook(orderId);
+}

@@ -27,7 +27,7 @@ function fullPath(key: string) {
   return p;
 }
 
-export async function saveOrderFile(orderId: string, role: "source" | "result", data: Buffer, styleCode: string | null = null) {
+export async function saveOrderFile(orderId: string, role: "source" | "result" | "receipt", data: Buffer, styleCode: string | null = null) {
   if (data.length === 0 || data.length > MAX_UPLOAD_BYTES) throw new UploadError("size");
   const mime = sniffMime(data);
   if (!mime || !ALLOWED_MIME.has(mime)) throw new UploadError("type");
@@ -64,16 +64,18 @@ async function shred(key: string) {
   }
 }
 
-export async function deleteOrderFiles(orderId: string, role: "source" | "result" | "all", actor: string) {
+/** "all" means the customer's photos (source + result); payment receipts are only
+ *  removed explicitly or by retention, because the owner may need them for disputes. */
+export async function deleteOrderFiles(orderId: string, role: "source" | "result" | "receipt" | "all", actor: string) {
   const rows = await q<{ id: string; storage_key: string }>(
-    `SELECT id, storage_key FROM order_files WHERE order_id=$1 AND deleted_at IS NULL AND ($2='all' OR role=$2)`,
+    `SELECT id, storage_key FROM order_files WHERE order_id=$1 AND deleted_at IS NULL AND (($2='all' AND role<>'receipt') OR role=$2)`,
     [orderId, role],
   );
   for (const r of rows) {
     await shred(r.storage_key);
     await q(`UPDATE order_files SET deleted_at=now() WHERE id=$1`, [r.id]);
   }
-  if (role !== "result") await q(`UPDATE orders SET sources_purged_at=now() WHERE id=$1`, [orderId]);
+  if (role === "source" || role === "all") await q(`UPDATE orders SET sources_purged_at=now() WHERE id=$1`, [orderId]);
   await audit(actor, "files.delete", orderId, { role, count: rows.length });
   return rows.length;
 }
@@ -95,7 +97,14 @@ export async function purgeExpired() {
     [d],
   );
   for (const o of res) await deleteOrderFiles(o.id, "result", "system:retention");
-  return { sources: src.length, results: res.length };
+  // Payment receipts are kept as long as results (for disputes), then shredded.
+  const rc = await q<{ id: string }>(
+    `SELECT DISTINCT o.id FROM orders o JOIN order_files f ON f.order_id=o.id AND f.role='receipt' AND f.deleted_at IS NULL
+     WHERE COALESCE(o.delivered_at, CASE WHEN o.status IN ('cancelled','refunded') THEN o.updated_at END) < now() - make_interval(days => $1::int)`,
+    [d],
+  );
+  for (const o of rc) await deleteOrderFiles(o.id, "receipt", "system:retention");
+  return { sources: src.length, results: res.length, receipts: rc.length };
 }
 
 export class UploadError extends Error {

@@ -1,3 +1,4 @@
+import { CardError } from "./payments/card";
 import { NextResponse } from "next/server";
 import { config } from "./config";
 import { OrderError } from "./orders";
@@ -22,6 +23,7 @@ export function sameOrigin(req: Request) {
 }
 
 export function errorResponse(e: unknown) {
+  if (e instanceof CardError) return json({ error: e.code }, e.code === "not_configured" ? 503 : 409);
   if (e instanceof OrderError) return json({ error: e.code }, e.code === "not_found" ? 404 : 409);
   if (e instanceof UploadError) return json({ error: `upload_${e.reason}` }, 400);
   if (e instanceof SpendBlocked) return json({ error: "spend_blocked", reason: e.reason }, 409);

@@ -29,7 +29,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <h1 style={{ fontSize: "2.4rem" }}>Дашборд</h1>
         <div className="tabs">{(["day", "week", "month", "all"] as const).map((k) => <Link key={k} href={`/admin?p=${k}`} className={`tab ${k === p ? "on" : ""}`}>{{ day: "День", week: "Неделя", month: "Месяц", all: "Всё время" }[k]}</Link>)}</div>
       </div>
-      <p className="small muted">Суммы в сумах. Выручка считается только по реальным (боевым) платежам Payme. Режим Payme: <b>{mode === "live" ? "БОЕВОЙ" : "песочница"}</b> · Коммерческий режим: <b>{commercial ? "включён" : "выключен"}</b> · Остаток рекламного бюджета: сегодня ${(ads.day / 100).toFixed(2)}, всего ${(ads.total / 100).toFixed(2)}</p>
+      <p className="small muted">Суммы в сумах. Выручка считается только по реальным платежам: боевые Payme и переводы на карту, подтверждённые вами. Режим Payme: <b>{mode === "live" ? "БОЕВОЙ" : "песочница"}</b> · Коммерческий режим: <b>{commercial ? "включён" : "выключен"}</b> · Остаток рекламного бюджета: сегодня ${(ads.day / 100).toFixed(2)}, всего ${(ads.total / 100).toFixed(2)}</p>
       <div className="kpis">{kpis.map(([l, v]) => <div className="kpi" key={l}><div className="l">{l}</div><div className="v">{v}</div></div>)}</div>
 
       <div className="card" style={{ marginBottom: 24 }}>

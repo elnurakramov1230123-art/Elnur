@@ -40,6 +40,7 @@ export default function AdminLogin() {
           <label>Email<input name="email" type="email" required autoComplete="username" /></label>
           <label>Пароль<input name="password" type="password" required autoComplete="current-password" /></label>
           <button className="btn">Далее</button>
+          <p className="small muted">Новый сервер? <a href="/admin/first">Создать учётную запись владельца</a></p>
         </form>
       )}
       {stage === "enroll" && enroll && (

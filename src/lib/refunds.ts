@@ -16,7 +16,14 @@ export async function requestRefund(orderId: string, reason: string, actor: stri
   if (["paid", "generating", "qa_failed"].includes(o.status)) {
     await q(`INSERT INTO refunds(order_id, amount_tiyin, reason, status, decided_by) VALUES ($1,$2,$3,'approved','policy:auto')`, [orderId, o.amount_tiyin, reason]);
     await audit(actor, "refund.approved", orderId, { reason });
-    await escalate("refund_to_execute", orderId, `Возврат одобрен по политике. Отмените транзакцию в кабинете Payme Business. Причина: ${reason}`);
+    const byCard = await one(`SELECT 1 FROM card_payments WHERE order_id=$1 AND status='confirmed'`, [orderId]);
+    await escalate(
+      "refund_to_execute",
+      orderId,
+      byCard
+        ? `Возврат одобрен по политике. Заказ оплачен переводом на карту: верните деньги переводом и отметьте возврат в админке. Причина: ${reason}`
+        : `Возврат одобрен по политике. Отмените транзакцию в кабинете Payme Business. Причина: ${reason}`,
+    );
     return { status: "approved", note: "Refund approved; money returns to the card via Payme, usually within a few business days." };
   }
   if (o.status === "delivered") {

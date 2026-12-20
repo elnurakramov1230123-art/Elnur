@@ -26,7 +26,8 @@ const schema = z.object({
 export type Config = z.infer<typeof schema>;
 let cached: Config | null = null;
 export function config(): Config {
-  if (!cached) cached = schema.parse(process.env);
+  // On Render the public URL is provided as RENDER_EXTERNAL_URL.
+  if (!cached) cached = schema.parse({ ...process.env, APP_URL: process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || undefined });
   return cached;
 }
 export function resetConfigForTests() {

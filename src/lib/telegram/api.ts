@@ -58,3 +58,18 @@ export async function setWebhook(url: string, secret: string) {
 export async function getMe() {
   return tg<{ id: number; username: string }>("getMe", {});
 }
+
+export async function sendFileWithButtons(chatId: number | string, file: { data: Buffer; mime: string }, caption: string, buttons: { text: string; callback_data: string }[][]) {
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  const isPhoto = file.mime === "image/jpeg" || file.mime === "image/png";
+  form.append(isPhoto ? "photo" : "document", new Blob([new Uint8Array(file.data)], { type: file.mime }), "receipt");
+  form.append("caption", caption.slice(0, 1000));
+  form.append("reply_markup", JSON.stringify({ inline_keyboard: buttons }));
+  return tg(isPhoto ? "sendPhoto" : "sendDocument", form);
+}
+
+export async function clearButtons(chatId: number | string, messageId: number, note: string) {
+  await tg("editMessageReplyMarkup", { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+  await sendMessage(chatId, note, { reply_to_message_id: messageId }).catch(() => {});
+}

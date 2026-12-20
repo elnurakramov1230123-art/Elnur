@@ -15,6 +15,8 @@ export const SECRET_FIELDS = {
   payme_merchant_id: { label: "Payme merchant id", group: "payme", plain: true },
   payme_test_key: { label: "Payme TEST key (sandbox)", group: "payme" },
   payme_live_key: { label: "Payme LIVE key", group: "payme" },
+  card_number: { label: "Номер карты для переводов (Uzcard/Humo)", group: "card" },
+  card_holder: { label: "Имя получателя, как в банке", group: "card", plain: true },
   meta_access_token: { label: "Meta system user access token", group: "meta" },
   meta_ad_account_id: { label: "Meta ad account id (act_...)", group: "meta", plain: true },
   meta_page_id: { label: "Facebook page id", group: "meta", plain: true },

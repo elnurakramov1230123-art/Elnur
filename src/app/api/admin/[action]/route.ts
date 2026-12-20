@@ -26,6 +26,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
       const r = await adminPasswordLogin(String(b.email ?? ""), String(b.password ?? ""));
       return r ? json(r) : json({ error: "invalid" }, 401);
     }
+    if (action === "bootstrap") {
+      if (!(await allow(`admin-bootstrap:${ip}`, 5, 3600))) return json({ error: "rate_limited" }, 429);
+      const b = await req.json();
+      const { bootstrapFirstAdmin } = await import("@/lib/auth/session");
+      const r = await bootstrapFirstAdmin(String(b.token ?? ""), String(b.email ?? ""), String(b.password ?? ""));
+      return "ok" in r ? json(r) : json(r, r.error === "already_set_up" ? 409 : 400);
+    }
     if (action === "totp-enroll") {
       const r = await beginTotpEnrolment();
       return r ? json({ secret: r.secret, url: otpauthUrl(r.secret, r.email) }) : json({ error: "forbidden" }, 403);
@@ -109,6 +116,26 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
         const decision = b.decision === "approve" ? "approved" : "rejected";
         await q(`UPDATE refunds SET status=$2, decided_by=$3 WHERE id=$1 AND status='requested'`, [b.id, decision, actor]);
         await audit(actor, `refund.${decision}`, b.id);
+        return json({ ok: true });
+      }
+      case "card-decision": {
+        const { decideCardPayment } = await import("@/lib/payments/card");
+        const p = await decideCardPayment(String(b.id), b.decision === "confirm" ? "confirm" : "reject", actor);
+        return json({ ok: true, status: p.status });
+      }
+      case "card-refund-done": {
+        // Owner returned a card transfer manually; close the refund and the order.
+        const r = await one<{ order_id: string }>(
+          `SELECT r.order_id FROM refunds r JOIN card_payments cp ON cp.order_id=r.order_id AND cp.status='confirmed' WHERE r.id=$1 AND r.status='approved'`,
+          [b.id],
+        );
+        if (!r) return json({ error: "bad state" }, 400);
+        const { tx } = await import("@/lib/db");
+        const { transition } = await import("@/lib/orders");
+        await tx(async (c) => {
+          await q(`UPDATE refunds SET status='done' WHERE id=$1`, [b.id], c);
+          await transition(c, r.order_id, "refunded", actor, { method: "card" });
+        });
         return json({ ok: true });
       }
       case "resolve-escalation":

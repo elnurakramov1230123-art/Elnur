@@ -13,6 +13,7 @@ const GROUPS: { key: string; title: string; help: string; verify?: string }[] = 
   { key: "imagegen", title: "2. Генерация изображений (fal.ai · Nano Banana Pro)", help: "Ключ из fal.ai → Dashboard → Keys. Модель по умолчанию fal-ai/nano-banana-pro/edit, ~15 центов за фото (fal.ai, декабрь 2026).", verify: "imagegen" },
   { key: "telegram", title: "3. Telegram-бот", help: "Создайте бота в @BotFather, вставьте токен, нажмите «Проверить» и «Подключить вебхук». Chat id владельца — для ежедневных отчётов (узнать: напишите боту @userinfobot).", verify: "telegram" },
   { key: "payme", title: "4. Payme Business", help: "В кабинете Payme Business: ID кассы, тестовый ключ и боевой ключ. В настройках кассы укажите адрес обработчика: {APP}/api/payme. Сначала пройдите тесты в песочнице (test.paycom.uz).", verify: "payme" },
+  { key: "card", title: "4б. Оплата переводом на карту", help: "Номер вашей карты Uzcard/Humo и имя получателя. Бот и сайт покажут их клиенту с точной суммой; клиент присылает чек, а вам в Telegram приходит чек с кнопками. Заказ считается оплаченным только после вашего подтверждения. Чтобы получать чеки в Telegram, заполните chat id владельца в пункте 3." },
   { key: "meta", title: "5. Instagram Business и Meta Ads", help: "Business Manager → System user → токен с правами ads_management, ads_read, pages_messaging, instagram_basic, instagram_manage_messages, instagram_manage_comments, instagram_content_publish. Рекламный аккаунт — в USD. Вебхук: {APP}/api/meta/webhook.", verify: "meta" },
 ];
 

@@ -19,6 +19,12 @@
 
 Документация: [docs/DEPLOY.md](docs/DEPLOY.md) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/LAUNCH.md](docs/LAUNCH.md) · [docs/ECONOMICS.md](docs/ECONOMICS.md)
 
+## Демо-сервер за 5 минут
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/elnurakramov1230123-art/Elnur/tree/claude/nur-beauty-platform)
+
+Бесплатный тестовый сервер на Render, подробности в docs/DEPLOY.md.
+
 ## Локальная разработка
 
 ```bash

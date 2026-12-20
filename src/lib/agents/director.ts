@@ -1,3 +1,4 @@
+import { escalate } from "../escalations";
 import { q, one } from "../db";
 import { audit } from "../audit";
 import { isKilled } from "../settings";
@@ -90,7 +91,14 @@ export async function guardOrders() {
     await q(`INSERT INTO funnel_events(order_id, customer_id, step, channel) VALUES ($1,$2,'reminder','telegram')`, [o.id, o.customer_id]);
     await enqueueNotify("payment_reminder", { orderId: o.id }, `remind-${o.id}`);
   }
-  return { recovered: paid.length + stuck.length, retried: failed.length, reminded: unpaid.length };
+  // Card receipts waiting for the owner too long: one escalation per payment.
+  const waiting = await q<{ id: string; order_id: string; number: string }>(
+    `SELECT cp.id, cp.order_id, o.number FROM card_payments cp JOIN orders o ON o.id=cp.order_id
+     WHERE cp.status='pending' AND cp.created_at < now() - interval '2 hours'
+       AND NOT EXISTS (SELECT 1 FROM escalations e WHERE e.kind='card_pending' AND e.order_id=cp.order_id AND e.created_at > cp.created_at)`,
+  );
+  for (const w of waiting) await escalate("card_pending", w.order_id, `Чек по заказу №${w.number} ждёт вашей проверки больше 2 часов. Клиент ждёт.`);
+  return { recovered: paid.length + stuck.length, retried: failed.length, reminded: unpaid.length, receiptsWaiting: waiting.length };
 }
 
 export async function directorTick(now = new Date()) {

@@ -9,6 +9,8 @@ import { allow } from "../ratelimit";
 import { listTariffs, formatUzs } from "../catalog";
 import { IntegrationNotConfigured } from "../secrets";
 import { SpendBlocked } from "../spend";
+import { getSecret } from "../secrets";
+import { cardDetails, cardInstructions, submitReceipt, decideCardPayment, pendingFor, CardError } from "../payments/card";
 
 type Lang = "ru" | "uz" | "en";
 const T = {
@@ -68,13 +70,30 @@ async function askConsent(chatId: number, order: Order, l: Lang) {
 }
 
 async function offerPayment(chatId: number, order: Order, l: Lang) {
-  const ready = await markReadyForPayment(order.id, order.customer_id);
+  const ready = order.status === "awaiting_payment" ? order : await markReadyForPayment(order.id, order.customer_id);
+  if (await pendingFor(ready.id)) return sendMessage(chatId, "Ваш чек уже на проверке, скоро ответим 🙏");
   const url = await checkoutUrl(ready, l);
-  if (!url) return sendMessage(chatId, tr("down", l));
+  const card = await cardDetails();
+  if (!url && !card) return sendMessage(chatId, tr("down", l));
   await q(`INSERT INTO funnel_events(customer_id, order_id, step, channel) VALUES ($1,$2,'invoice',$3)`, [order.customer_id, order.id, "telegram"]);
-  return sendMessage(chatId, `${tr("payText", l)}${formatUzs(Number(ready.amount_tiyin) / 100)} (№${ready.number})`, {
-    reply_markup: { inline_keyboard: [[{ text: tr("pay", l), url }]] },
-  });
+  const head = `${tr("payText", l)}${formatUzs(Number(ready.amount_tiyin) / 100)} (№${ready.number})`;
+  if (card) await sendMessage(chatId, `${head}\n\n${cardInstructions(card, ready.amount_tiyin, ready.number)}`);
+  if (url) return sendMessage(chatId, card ? "Или оплатите онлайн через Payme:" : head, { reply_markup: { inline_keyboard: [[{ text: tr("pay", l), url }]] } });
+}
+
+async function takeReceipt(chatId: number, order: Order, fileId: string, l: Lang) {
+  try {
+    const data = await downloadFile(fileId);
+    await submitReceipt(order.id, order.customer_id, data, "telegram");
+    return sendMessage(chatId, "Чек получен ✅ Проверяем поступление оплаты — обычно это занимает до 30 минут днём. Как только подтвердим, начнём создавать фото и напишем вам.");
+  } catch (e) {
+    if (e instanceof CardError) {
+      if (e.code === "receipt_pending") return sendMessage(chatId, "Ваш чек уже на проверке, скоро ответим 🙏");
+      if (e.code === "too_many_receipts") return sendMessage(chatId, "Слишком много чеков по этому заказу. Напишите нам, разберёмся вручную.");
+      if (e.code === "not_configured") return offerPayment(chatId, order, l);
+    }
+    throw e;
+  }
 }
 
 export async function handleUpdate(u: any) {
@@ -100,6 +119,7 @@ export async function handleUpdate(u: any) {
     if (photo) {
       const order = await openOrder(cust.id);
       if (!order) return sendMessage(chatId, tr("noOrder", l));
+      if (order.status === "awaiting_payment" && (await cardDetails())) return takeReceipt(chatId, order, photo.file_id, l);
       if (order.status !== "draft") return offerPayment(chatId, order, l);
       if ((await sourceCount(order.id)) >= 5) return sendMessage(chatId, "Достаточно фото 👍");
       const data = await downloadFile(photo.file_id);
@@ -132,6 +152,8 @@ export async function handleUpdate(u: any) {
 async function handleCallback(cb: any) {
   const chatId: number = cb.message?.chat?.id;
   if (!chatId) return;
+  const data0: string = cb.data ?? "";
+  if (data0.startsWith("cardok:") || data0.startsWith("cardno:")) return ownerCardDecision(cb, chatId, data0);
   const cust = await customerFor(chatId, cb.from);
   const l = cust.lang;
   const data: string = cb.data ?? "";
@@ -150,4 +172,22 @@ async function handleCallback(cb: any) {
     if (o) await offerPayment(chatId, o, l);
   }
   await import("./api").then((m) => m.tg("answerCallbackQuery", { callback_query_id: cb.id })).catch(() => {});
+}
+
+/** Only the owner's own chat may confirm a transfer; anyone else is ignored. */
+async function ownerCardDecision(cb: any, chatId: number, data: string) {
+  const { tg, clearButtons } = await import("./api");
+  const owner = await getSecret("telegram_owner_chat_id");
+  if (!owner || String(chatId) !== owner || String(cb.from?.id) !== owner) {
+    await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "Нет доступа" }).catch(() => {});
+    return;
+  }
+  const [kind, id] = data.split(":");
+  const p = await decideCardPayment(id, kind === "cardok" ? "confirm" : "reject", `owner:telegram:${chatId}`);
+  const note =
+    p.status === "confirmed" ? "✅ Оплата подтверждена, генерация запущена."
+    : p.status === "rejected" ? "❌ Отклонено, клиенту отправлена просьба проверить перевод."
+    : "⚠️ Заказ уже был оплачен другим способом или отменён — верните этот перевод клиенту.";
+  await tg("answerCallbackQuery", { callback_query_id: cb.id }).catch(() => {});
+  if (cb.message?.message_id) await clearButtons(chatId, cb.message.message_id, note);
 }

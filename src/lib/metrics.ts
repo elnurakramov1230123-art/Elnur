@@ -24,6 +24,10 @@ export async function summary(p: Period) {
      FROM payme_transactions WHERE mode='live' AND perform_time > 0 AND to_timestamp(perform_time/1000.0) BETWEEN $1 AND $2`,
     [p.from, p.to],
   );
+  const card = await one<{ received: string; n: string }>(
+    `SELECT COALESCE(SUM(amount_tiyin),0) received, COUNT(*) n FROM card_payments WHERE status='confirmed' AND decided_at BETWEEN $1 AND $2`,
+    [p.from, p.to],
+  );
   const spend = await q<{ category: string; cents: string }>(
     `SELECT category, COALESCE(SUM(amount_cents),0) cents FROM spend_ledger WHERE status='committed' AND created_at BETWEEN $1 AND $2 GROUP BY category`,
     [p.from, p.to],
@@ -41,9 +45,11 @@ export async function summary(p: Period) {
   );
   const visits = await one<{ n: string }>(`SELECT COUNT(DISTINCT COALESCE(session_id, customer_id::text)) n FROM funnel_events WHERE step='visit' AND created_at BETWEEN $1 AND $2`, [p.from, p.to]);
 
-  const received = Number(pay!.received) / 100, refunded = Number(pay!.refunded) / 100;
+  const paymeReceived = Number(pay!.received) / 100, cardReceived = Number(card!.received) / 100;
+  const received = paymeReceived + cardReceived, refunded = Number(pay!.refunded) / 100;
+  const nPayments = Number(pay!.n) + Number(card!.n);
   const ads = toUzs(cents("ads")), gen = toUzs(cents("generation")), llm = toUzs(cents("llm"));
-  const fees = Math.round((received * fee) / 100);
+  const fees = Math.round((paymeReceived * fee) / 100);
   const net = received - refunded;
   const paidN = Number(ord!.paid), newCustomers = Number(ord!.customers_new);
   return {
@@ -58,7 +64,8 @@ export async function summary(p: Period) {
     orders: Number(ord!.orders),
     paidOrders: paidN,
     delivered: Number(ord!.delivered),
-    avgCheck: paidN ? Math.round(received / Number(pay!.n || 1)) : 0,
+    avgCheck: nPayments ? Math.round(received / nPayments) : 0,
+    cardReceived,
     cac: newCustomers ? Math.round(ads / newCustomers) : null,
     roas: ads ? +(net / ads).toFixed(2) : null,
     conversion: Number(visits!.n) ? +((paidN / Number(visits!.n)) * 100).toFixed(2) : null,
@@ -71,7 +78,8 @@ export async function daily(days = 30) {
   return q<{ day: string; revenue: string; orders: string; ad_cents: string }>(
     `WITH d AS (SELECT generate_series((now() AT TIME ZONE 'Asia/Tashkent')::date - ($1::int - 1), (now() AT TIME ZONE 'Asia/Tashkent')::date, '1 day')::date AS day)
      SELECT d.day::text,
-       COALESCE((SELECT SUM(amount_tiyin)/100 FROM payme_transactions t WHERE t.mode='live' AND t.state=2 AND (to_timestamp(t.perform_time/1000.0) AT TIME ZONE 'Asia/Tashkent')::date=d.day),0) revenue,
+       COALESCE((SELECT SUM(amount_tiyin)/100 FROM payme_transactions t WHERE t.mode='live' AND t.state=2 AND (to_timestamp(t.perform_time/1000.0) AT TIME ZONE 'Asia/Tashkent')::date=d.day),0)
+       + COALESCE((SELECT SUM(amount_tiyin)/100 FROM card_payments cp WHERE cp.status='confirmed' AND (cp.decided_at AT TIME ZONE 'Asia/Tashkent')::date=d.day),0) revenue,
        (SELECT COUNT(*) FROM orders o WHERE o.paid_at IS NOT NULL AND (o.paid_at AT TIME ZONE 'Asia/Tashkent')::date=d.day) orders,
        COALESCE((SELECT SUM(amount_cents) FROM spend_ledger s WHERE s.category='ads' AND s.status='committed' AND (s.created_at AT TIME ZONE 'Asia/Tashkent')::date=d.day),0) ad_cents
      FROM d ORDER BY d.day`,

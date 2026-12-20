@@ -105,3 +105,28 @@ export async function logoutAdmin() {
   if (t) await q(`DELETE FROM admin_sessions WHERE token_hash=$1`, [sha256(t)]);
   jar.delete(ADMIN_COOKIE);
 }
+
+/** First owner account on a fresh server, unlocked by ADMIN_BOOTSTRAP_TOKEN
+ *  (visible only to whoever controls the server's environment). Works once:
+ *  as soon as any admin exists it is refused. 2FA is enrolled at first login. */
+export async function bootstrapFirstAdmin(token: string, email: string, password: string) {
+  const { config } = await import("../config");
+  const { safeEqual, hashPassword } = await import("../crypto");
+  const expected = config().ADMIN_BOOTSTRAP_TOKEN;
+  if (!expected || expected.length < 16 || !safeEqual(token, expected)) return { error: "bad_token" as const };
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || password.length < 12) return { error: "weak" as const };
+  const { tx } = await import("../db");
+  return tx(async (c) => {
+    await c.query("LOCK TABLE admins IN EXCLUSIVE MODE");
+    const n = await c.query("SELECT 1 FROM admins LIMIT 1");
+    if (n.rowCount) return { error: "already_set_up" as const };
+    await c.query(`INSERT INTO admins(email, password_hash) VALUES ($1,$2)`, [email.toLowerCase(), await hashPassword(password)]);
+    const { audit } = await import("../audit");
+    await audit(`admin:${email.toLowerCase()}`, "admin.bootstrap", null, {}, c);
+    return { ok: true as const };
+  });
+}
+export async function hasAnyAdmin() {
+  const r = await one(`SELECT 1 FROM admins LIMIT 1`);
+  return !!r;
+}

@@ -98,6 +98,8 @@ export async function cancelOrder(orderId: string, customerId: string) {
     if (!["draft", "awaiting_payment"].includes(o.status)) throw new OrderError("cannot_cancel_paid");
     const active = await one(`SELECT 1 FROM payme_transactions WHERE order_id=$1 AND state IN (1,2)`, [orderId], c);
     if (active) throw new OrderError("payment_in_progress");
+    const receipt = await one(`SELECT 1 FROM card_payments WHERE order_id=$1 AND status='pending'`, [orderId], c);
+    if (receipt) throw new OrderError("payment_in_progress");
     return transition(c, orderId, "cancelled", `customer:${customerId}`);
   });
 }
