@@ -18,6 +18,9 @@ const schema = z.object({
   RESULT_RETENTION_DAYS: z.coerce.number().positive().default(30),
   META_GRAPH_VERSION: z.string().default("v24.0"),
   ADMIN_BOOTSTRAP_TOKEN: z.string().optional(),
+  // For reporting only (USD costs vs UZS revenue). Update to the current CBU rate.
+  USD_UZS_RATE: z.coerce.number().positive().default(12600),
+  PAYME_FEE_PERCENT: z.coerce.number().nonnegative().default(2),
 });
 
 export type Config = z.infer<typeof schema>;
