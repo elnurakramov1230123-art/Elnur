@@ -6,7 +6,27 @@ import { resultFiles } from "../imagegen/pipeline";
 import { checkoutUrl } from "../payments/payme";
 import { config } from "../config";
 
+async function instagram(kind: string, data: any) {
+  const { graph } = await import("../meta/graph");
+  const { reply } = await import("../ai/assistant");
+  if (kind === "ig_message") {
+    const cust = await one<{ id: string; lang: "ru" | "uz" | "en" }>(
+      `INSERT INTO customers(instagram_user_id) VALUES ($1) ON CONFLICT (instagram_user_id) DO UPDATE SET instagram_user_id=EXCLUDED.instagram_user_id RETURNING id, lang`,
+      [String(data.from)],
+    );
+    const text = await reply({ channel: "instagram", externalId: String(data.from), customerId: cust!.id, lang: cust!.lang }, data.text);
+    const pageId = await getSecret("meta_page_id");
+    // Reply only inside the 24h window opened by the customer's message (Meta policy).
+    await graph(`${pageId}/messages`, { method: "POST", params: { recipient: { id: data.from }, messaging_type: "RESPONSE", message: { text: text.slice(0, 1000) } } });
+  } else if (kind === "ig_comment") {
+    if (!/\?|цен|сколько|стоит|как|narx|qancha|price|how/i.test(String(data.text))) return; // only answer questions, no spam
+    // Public comments get a short, non-salesy reply inviting to DM; no personal data in public.
+    await graph(`${data.commentId}/replies`, { method: "POST", params: { message: "Спасибо! 🤍 Ответим на все вопросы в Direct или в нашем Telegram-боте." } });
+  }
+}
+
 export async function notify(kind: string, data: any) {
+  if (kind === "ig_message" || kind === "ig_comment") return instagram(kind, data);
   if (kind === "owner_alert" || kind === "owner_report") {
     const chat = await getSecret("telegram_owner_chat_id");
     if (chat) await sendMessage(chat, String(data.text).slice(0, 4000));
