@@ -1,0 +1,153 @@
+import { one, q } from "../db";
+import { sendMessage, downloadFile } from "./api";
+import { reply } from "../ai/assistant";
+import { saveOrderFile, deleteOrderFiles, deleteOneFile, UploadError } from "../storage";
+import { recordConsent, markReadyForPayment, sourceCount, CONSENT_TEXT, Order } from "../orders";
+import { checkoutUrl } from "../payments/payme";
+import { checkSourcePhoto } from "../ai/vision";
+import { allow } from "../ratelimit";
+import { listTariffs, formatUzs } from "../catalog";
+import { IntegrationNotConfigured } from "../secrets";
+import { SpendBlocked } from "../spend";
+
+type Lang = "ru" | "uz" | "en";
+const T = {
+  hello: {
+    ru: "Здравствуйте! Я виртуальный консультант NUR Beauty AI 🤍\nСоздаю профессиональные ИИ-фотосессии и примерку причёсок, цвета волос и макияжа по вашим фото.\nНапишите, что хотите, или выберите в меню.",
+    uz: "Assalomu alaykum! Men NUR Beauty AI virtual maslahatchisiman 🤍\nSuratlaringiz asosida professional AI-fotosessiya va soch, rang, makiyaj sinovini yarataman.\nNima xohlayotganingizni yozing yoki menyudan tanlang.",
+    en: "Hello! I'm the NUR Beauty AI virtual assistant 🤍\nI create professional AI photoshoots and hair, colour and makeup try-ons from your photos.\nTell me what you'd like or pick from the menu.",
+  },
+  consent: { ru: "Перед обработкой фото нужно ваше согласие:", uz: "Suratlarni qayta ishlashdan oldin roziligingiz kerak:", en: "Before processing we need your consent:" },
+  photoSaved: { ru: "Фото получено ✅ Можно отправить ещё (до 5) или перейти к оплате.", uz: "Surat qabul qilindi ✅ Yana yuborishingiz (5 tagacha) yoki to'lovga o'tishingiz mumkin.", en: "Photo received ✅ Send more (up to 5) or continue to payment." },
+  noOrder: { ru: "Сначала выберите тариф — напишите, что хотите, и я помогу оформить заказ.", uz: "Avval tarifni tanlang — nima xohlayotganingizni yozing.", en: "Please choose a tariff first — tell me what you'd like." },
+  pay: { ru: "Оплатить через Payme", uz: "Payme orqali to'lash", en: "Pay with Payme" },
+  payText: { ru: "Заказ готов к оплате. Сумма: ", uz: "Buyurtma to'lovga tayyor. Summa: ", en: "Ready for payment. Amount: " },
+  slow: { ru: "Слишком много сообщений, подождите минуту 🙏", uz: "Juda ko'p xabar, bir daqiqa kuting 🙏", en: "Too many messages, please wait a minute 🙏" },
+  down: { ru: "Сервис настраивается, попробуйте позже.", uz: "Xizmat sozlanmoqda, keyinroq urinib ko'ring.", en: "The service is being set up, please try later." },
+  badPhoto: { ru: "Это фото не подойдёт: ", uz: "Bu surat mos emas: ", en: "This photo won't work: " },
+};
+const tr = (k: keyof typeof T, l: Lang) => T[k][l];
+
+function langOf(code?: string): Lang {
+  if (code?.startsWith("uz")) return "uz";
+  if (code?.startsWith("en")) return "en";
+  return "ru";
+}
+
+async function customerFor(chatId: number, from: any) {
+  const c = await one<{ id: string; lang: Lang }>(
+    `INSERT INTO customers(telegram_chat_id, name, lang) VALUES ($1,$2,$3)
+     ON CONFLICT (telegram_chat_id) DO UPDATE SET name=COALESCE(customers.name, EXCLUDED.name) RETURNING id, lang`,
+    [chatId, [from?.first_name, from?.last_name].filter(Boolean).join(" ") || null, langOf(from?.language_code)],
+  );
+  return c!;
+}
+
+async function openOrder(customerId: string) {
+  return one<Order>(`SELECT * FROM orders WHERE customer_id=$1 AND channel='telegram' AND status IN ('draft','awaiting_payment') ORDER BY created_at DESC LIMIT 1`, [customerId]);
+}
+
+const menu = (l: Lang) => ({
+  reply_markup: {
+    inline_keyboard: [
+      [{ text: l === "uz" ? "💎 Tariflar" : l === "en" ? "💎 Prices" : "💎 Тарифы", callback_data: "tariffs" }],
+      [{ text: l === "uz" ? "📦 Buyurtmalarim" : l === "en" ? "📦 My orders" : "📦 Мои заказы", callback_data: "orders" }],
+    ],
+  },
+});
+
+async function askConsent(chatId: number, order: Order, l: Lang) {
+  await sendMessage(chatId, `${tr("consent", l)}\n\n${CONSENT_TEXT}`, {
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: "✅ Согласна / Roziman", callback_data: `consent:${order.id}:0` }],
+        [{ text: "✅ + разрешаю показать результат в рекламе", callback_data: `consent:${order.id}:1` }],
+      ],
+    },
+  });
+}
+
+async function offerPayment(chatId: number, order: Order, l: Lang) {
+  const ready = await markReadyForPayment(order.id, order.customer_id);
+  const url = await checkoutUrl(ready, l);
+  if (!url) return sendMessage(chatId, tr("down", l));
+  await q(`INSERT INTO funnel_events(customer_id, order_id, step, channel) VALUES ($1,$2,'invoice',$3)`, [order.customer_id, order.id, "telegram"]);
+  return sendMessage(chatId, `${tr("payText", l)}${formatUzs(Number(ready.amount_tiyin) / 100)} (№${ready.number})`, {
+    reply_markup: { inline_keyboard: [[{ text: tr("pay", l), url }]] },
+  });
+}
+
+export async function handleUpdate(u: any) {
+  if (u.callback_query) return handleCallback(u.callback_query);
+  const msg = u.message;
+  if (!msg?.chat || msg.chat.type !== "private") return;
+  const chatId: number = msg.chat.id;
+  const cust = await customerFor(chatId, msg.from);
+  const l = cust.lang;
+  if (!(await allow(`tg:${chatId}`, 20, 60))) return sendMessage(chatId, tr("slow", l));
+
+  try {
+    if (msg.text === "/start" || msg.text?.startsWith("/start ")) {
+      await q(`INSERT INTO funnel_events(customer_id, step, channel, utm) VALUES ($1,'visit','telegram',$2)`, [cust.id, JSON.stringify({ start: msg.text.slice(7) || null })]);
+      return sendMessage(chatId, tr("hello", l), menu(l));
+    }
+    if (msg.text === "/delete_my_photos") {
+      const orders = await q<{ id: string }>(`SELECT id FROM orders WHERE customer_id=$1`, [cust.id]);
+      for (const o of orders) await deleteOrderFiles(o.id, "all", `customer:${cust.id}`);
+      return sendMessage(chatId, "Все ваши фото удалены ✅");
+    }
+    const photo = msg.photo?.length ? msg.photo[msg.photo.length - 1] : msg.document?.mime_type?.startsWith("image/") ? msg.document : null;
+    if (photo) {
+      const order = await openOrder(cust.id);
+      if (!order) return sendMessage(chatId, tr("noOrder", l));
+      if (order.status !== "draft") return offerPayment(chatId, order, l);
+      if ((await sourceCount(order.id)) >= 5) return sendMessage(chatId, "Достаточно фото 👍");
+      const data = await downloadFile(photo.file_id);
+      const saved = await saveOrderFile(order.id, "source", data);
+      try {
+        const check = await checkSourcePhoto(order.id, data, saved.mime);
+        if (!check.usable || !check.single_adult_face_visible || check.issues.includes("looks_underage")) {
+          await deleteOneFile(order.id, saved.id, "agent:photo-check");
+          return sendMessage(chatId, tr("badPhoto", l) + (check.advice_ru || check.issues.join(", ")));
+        }
+      } catch (e) {
+        if (!(e instanceof IntegrationNotConfigured) && !(e instanceof SpendBlocked)) throw e;
+        // Without Claude/budget the check is skipped; output QA still runs before delivery.
+      }
+      if (!order.consent_at) return askConsent(chatId, order, l);
+      return sendMessage(chatId, tr("photoSaved", l), { reply_markup: { inline_keyboard: [[{ text: "💳 " + tr("pay", l), callback_data: `pay:${order.id}` }]] } });
+    }
+    if (msg.text) {
+      await sendMessage(chatId, "…").catch(() => {});
+      const text = await reply({ channel: "telegram", externalId: String(chatId), customerId: cust.id, lang: l }, msg.text);
+      return sendMessage(chatId, text);
+    }
+  } catch (e) {
+    if (e instanceof IntegrationNotConfigured || e instanceof SpendBlocked) return sendMessage(chatId, tr("down", l));
+    if (e instanceof UploadError) return sendMessage(chatId, "Нужен JPG/PNG/WebP до 12 МБ.");
+    throw e;
+  }
+}
+
+async function handleCallback(cb: any) {
+  const chatId: number = cb.message?.chat?.id;
+  if (!chatId) return;
+  const cust = await customerFor(chatId, cb.from);
+  const l = cust.lang;
+  const data: string = cb.data ?? "";
+  if (data === "tariffs") {
+    const ts = await listTariffs();
+    await sendMessage(chatId, ts.map((t) => `• ${t.name} — ${formatUzs(t.price_uzs)}: ${t.photos} фото, образов: ${t.styles}`).join("\n") + "\n\nНапишите, какой тариф и образ вам интересен.");
+  } else if (data === "orders") {
+    const rows = await q(`SELECT number, tariff_code, status FROM orders WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 5`, [cust.id]);
+    await sendMessage(chatId, rows.length ? rows.map((r) => `№${r.number} ${r.tariff_code}: ${r.status}`).join("\n") : "Заказов пока нет.");
+  } else if (data.startsWith("consent:")) {
+    const [, orderId, mk] = data.split(":");
+    const o = await recordConsent(orderId, cust.id, mk === "1");
+    await offerPayment(chatId, o, l);
+  } else if (data.startsWith("pay:")) {
+    const o = await one<Order>(`SELECT * FROM orders WHERE id=$1 AND customer_id=$2`, [data.slice(4), cust.id]);
+    if (o) await offerPayment(chatId, o, l);
+  }
+  await import("./api").then((m) => m.tg("answerCallbackQuery", { callback_query_id: cb.id })).catch(() => {});
+}
