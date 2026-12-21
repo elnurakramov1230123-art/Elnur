@@ -9,8 +9,8 @@ import { listTariffs } from "@/lib/catalog";
 export const dynamic = "force-dynamic";
 
 const GROUPS: { key: string; title: string; help: string; verify?: string }[] = [
-  { key: "claude", title: "1. Claude API", help: "Ключ из console.anthropic.com → API Keys. Используется консультантом и проверкой качества фото.", verify: "claude" },
-  { key: "imagegen", title: "2. Генерация изображений (fal.ai · Nano Banana Pro)", help: "Ключ из fal.ai → Dashboard → Keys. Модель по умолчанию fal-ai/nano-banana-pro/edit, ~15 центов за фото (fal.ai, декабрь 2026).", verify: "imagegen" },
+  { key: "claude", title: "1. Claude API (необязательно, платно)", help: "Можно пропустить. Без ключа бот работает на кнопках: тарифы, образы, фото, оплата. С ключом (console.anthropic.com → API Keys, нужна оплата) бот отвечает сам и проверяет качество фото.", verify: "claude" },
+  { key: "imagegen", title: "2. Генерация изображений (fal.ai, платно)", help: "Можно пропустить: оплаченные заказы подождут, а вам придёт уведомление. Нужен вместе с ключом Claude. Ключ из fal.ai → Dashboard → Keys. Модель по умолчанию fal-ai/nano-banana-pro/edit, ~15 центов за фото (fal.ai, декабрь 2026).", verify: "imagegen" },
   { key: "telegram", title: "3. Telegram-бот", help: "Создайте бота в @BotFather, вставьте токен, нажмите «Проверить» и «Подключить вебхук». Chat id владельца — для ежедневных отчётов (узнать: напишите боту @userinfobot).", verify: "telegram" },
   { key: "payme", title: "4. Payme Business", help: "В кабинете Payme Business: ID кассы, тестовый ключ и боевой ключ. В настройках кассы укажите адрес обработчика: {APP}/api/payme. Сначала пройдите тесты в песочнице (test.paycom.uz).", verify: "payme" },
   { key: "card", title: "4б. Оплата переводом на карту", help: "Номер вашей карты Uzcard/Humo и имя получателя. Бот и сайт покажут их клиенту с точной суммой; клиент присылает чек, а вам в Telegram приходит чек с кнопками. Заказ считается оплаченным только после вашего подтверждения. Чтобы получать чеки в Telegram, заполните chat id владельца в пункте 3." },
