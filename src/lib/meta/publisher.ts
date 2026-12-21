@@ -175,3 +175,14 @@ export async function runPublisher(opts: { maxWaitMs?: number } = {}): Promise<P
   });
   return r && "busy" in r ? { ...out, busy: true } : out;
 }
+
+/** Checks that the saved token may publish (needs instagram_content_publish). Returns no secrets. */
+export async function checkPublishAccess(): Promise<{ ok: boolean; quota_usage?: number; error?: string }> {
+  try {
+    const ig = await igUserId();
+    const r = await graph<{ data?: { quota_usage?: number }[] }>(`${ig}/content_publishing_limit`, { params: { fields: "quota_usage,config" } });
+    return { ok: true, quota_usage: r.data?.[0]?.quota_usage };
+  } catch (e) {
+    return { ok: false, error: String((e as Error).message).slice(0, 200) };
+  }
+}
