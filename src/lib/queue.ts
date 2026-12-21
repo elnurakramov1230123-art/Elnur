@@ -8,7 +8,7 @@ export function redis() {
   return conn;
 }
 const queues = new Map<string, Queue>();
-export function queue(name: "generation" | "notify" | "director") {
+export function queue(name: "generation" | "notify" | "director" | "publisher") {
   if (!queues.has(name)) queues.set(name, new Queue(name, { connection: redis() }));
   return queues.get(name)!;
 }

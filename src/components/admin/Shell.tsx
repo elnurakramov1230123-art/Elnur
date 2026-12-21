@@ -15,6 +15,7 @@ export default async function AdminShell({ children }: { children: React.ReactNo
         <Link href="/admin">Дашборд</Link>
         <Link href="/admin/setup">Мастер подключения</Link>
         <Link href="/admin/orders">Заказы и обращения</Link>
+        <Link href="/admin/content">Instagram</Link>
         <Link href="/admin/ads">Реклама</Link>
         <Link href="/admin/audit">Журнал агентов</Link>
         <div style={{ marginTop: 30 }} className="small">{actor.replace("admin:", "")}</div>

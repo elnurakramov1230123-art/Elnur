@@ -5,6 +5,7 @@ import { notify } from "../lib/agents/notifier";
 import { directorTick, dailyReport } from "../lib/agents/director";
 import { closeDb } from "../lib/db";
 import { audit } from "../lib/audit";
+import { runPublisher } from "../lib/meta/publisher";
 
 // Background process: generation, notifications, and the scheduled director.
 // Runs 24/7 in its own container; restarts resume from Redis + Postgres state.
@@ -32,17 +33,28 @@ const director = new Worker(
   { connection, concurrency: 1 },
 );
 
-for (const w of [gen, notifier, director]) w.on("failed", (job, err) => console.error(`[${w.name}] job ${job?.id} failed:`, err.message));
+const publisher = new Worker(
+  "publisher",
+  async () => {
+    const r = await runPublisher();
+    if (r.published.length || r.failed.length) console.log("[publisher]", JSON.stringify(r));
+    return r;
+  },
+  { connection, concurrency: 1, lockDuration: 5 * 60_000 },
+);
+
+for (const w of [gen, notifier, director, publisher]) w.on("failed", (job, err) => console.error(`[${w.name}] job ${job?.id} failed:`, err.message));
 
 async function schedule() {
   const d = queue("director");
   await d.upsertJobScheduler("director-tick", { every: 15 * 60_000 }, { name: "tick" });
+  await queue("publisher").upsertJobScheduler("instagram-publish", { every: 10 * 60_000 }, { name: "run", opts: { removeOnComplete: 100, removeOnFail: 100 } });
   await d.upsertJobScheduler("daily-report", { pattern: "0 21 * * *", tz: "Asia/Tashkent" }, { name: "daily_report" });
 }
 schedule().then(() => console.log("worker started"));
 
 async function shutdown() {
-  await Promise.all([gen.close(), notifier.close(), director.close()]);
+  await Promise.all([gen.close(), notifier.close(), director.close(), publisher.close()]);
   await closeQueues();
   await closeDb();
   process.exit(0);
