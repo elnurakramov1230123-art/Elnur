@@ -1,3 +1,4 @@
+import { getSecret } from "../secrets";
 import { q, one, tx } from "../db";
 import { getOrder, transition, Order } from "../orders";
 import { getTariff, listStyles, Style } from "../catalog";
@@ -35,6 +36,15 @@ export async function runGeneration(orderId: string): Promise<Outcome> {
   const o0 = await getOrder(orderId);
   if (!o0) throw new Error("order not found");
   if (!["paid", "qa_failed", "generating"].includes(o0.status)) return { status: "skipped", made: 0, failed: 0 };
+  // Without the image or QA keys the order stays "paid" (nothing is lost); the director
+  // re-queues it every hour, so it starts by itself once the owner adds the keys.
+  const missing = [(await getSecret("imagegen_api_key")) ? null : "fal.ai", (await getSecret("anthropic_api_key")) ? null : "Claude"].filter(Boolean);
+  if (missing.length) {
+    if (o0.status !== "paid") await tx((c) => transition(c, orderId, "paid", "agent:photographer", { waiting_for: missing }));
+    const seen = await one(`SELECT 1 FROM escalations WHERE kind='keys_missing' AND order_id=$1`, [orderId]);
+    if (!seen) await escalate("keys_missing", orderId, `Заказ №${o0.number} оплачен, но генерация ещё не подключена (нет ключа: ${missing.join(", ")}). Фото начнут делаться сами, как только вы добавите ключ в Настройках. Либо сделайте фото вручную.`);
+    return { status: "blocked", made: 0, failed: 0 };
+  }
   const order = await tx((c) => transition(c, orderId, "generating", "agent:photographer"));
   const run = Number((await one<{ attempts: number }>(`UPDATE orders SET attempts=attempts+1 WHERE id=$1 RETURNING attempts`, [orderId]))!.attempts);
 

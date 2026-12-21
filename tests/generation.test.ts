@@ -15,6 +15,7 @@ import { getOrder } from "../src/lib/orders";
 import { setSetting } from "../src/lib/settings";
 import { guardOrders } from "../src/lib/agents/director";
 import { queue } from "../src/lib/queue";
+import { setSecret } from "../src/lib/secrets";
 
 class FakeProvider implements ImageProvider {
   name = "fake";
@@ -38,6 +39,8 @@ async function paid(tariff = "MINI") {
 beforeAll(async () => {
   await resetDb();
   setImageProvider(provider);
+  await setSecret("imagegen_api_key", "test-key", "test");
+  await setSecret("anthropic_api_key", "test-key", "test");
 });
 afterAll(teardown);
 beforeEach(async () => {
@@ -131,5 +134,18 @@ describe("AI photographer pipeline", () => {
     await guardOrders();
     const jobs = await queue("generation").getJobs(["waiting", "delayed"]);
     expect(jobs.some((j) => j.data.orderId === o.id)).toBe(true);
+  });
+
+  it("without image/AI keys a paid order waits (stays paid), owner is told once, nothing is spent", async () => {
+    await q(`DELETE FROM integration_secrets WHERE name='imagegen_api_key'`);
+    const o = await paid("MINI");
+    expect(await runGeneration(o.id)).toMatchObject({ status: "blocked" });
+    expect(await runGeneration(o.id)).toMatchObject({ status: "blocked" });
+    expect((await getOrder(o.id))!.status).toBe("paid");
+    expect(provider.calls).toBe(0);
+    const e = await q(`SELECT 1 FROM escalations WHERE kind='keys_missing' AND order_id=$1`, [o.id]);
+    expect(e.length).toBe(1);
+    await setSecret("imagegen_api_key", "test-key", "test");
+    expect(await runGeneration(o.id)).toMatchObject({ status: "delivered" });
   });
 });

@@ -6,7 +6,8 @@ import { recordConsent, markReadyForPayment, sourceCount, CONSENT_TEXT, Order } 
 import { checkoutUrl } from "../payments/payme";
 import { checkSourcePhoto } from "../ai/vision";
 import { allow } from "../ratelimit";
-import { listTariffs, formatUzs } from "../catalog";
+import { listTariffs, formatUzs, getTariff, listStyles } from "../catalog";
+import { createOrder } from "../orders";
 import { IntegrationNotConfigured } from "../secrets";
 import { SpendBlocked } from "../spend";
 import { getSecret } from "../secrets";
@@ -21,7 +22,10 @@ const T = {
   },
   consent: { ru: "Перед обработкой фото нужно ваше согласие:", uz: "Suratlarni qayta ishlashdan oldin roziligingiz kerak:", en: "Before processing we need your consent:" },
   photoSaved: { ru: "Фото получено ✅ Можно отправить ещё (до 5) или перейти к оплате.", uz: "Surat qabul qilindi ✅ Yana yuborishingiz (5 tagacha) yoki to'lovga o'tishingiz mumkin.", en: "Photo received ✅ Send more (up to 5) or continue to payment." },
-  noOrder: { ru: "Сначала выберите тариф — напишите, что хотите, и я помогу оформить заказ.", uz: "Avval tarifni tanlang — nima xohlayotganingizni yozing.", en: "Please choose a tariff first — tell me what you'd like." },
+  noOrder: { ru: "Сначала выберите тариф: нажмите «💎 Тарифы».", uz: "Avval tarifni tanlang: «💎 Tariflar» tugmasini bosing.", en: "Please choose a tariff first: tap «💎 Prices»." },
+  pickStyles: { ru: "Выберите образы (нажмите, чтобы отметить), затем «Готово»:", uz: "Obrazlarni tanlang, so'ng «Tayyor»:", en: "Pick your looks, then «Done»:" },
+  sendPhotos: { ru: "Отлично! Теперь пришлите 1–3 своих фото: лицо хорошо видно, без фильтров, вы одна в кадре.", uz: "Ajoyib! Endi 1–3 ta suratingizni yuboring: yuz aniq ko'rinsin, filtrsiz.", en: "Great! Now send 1–3 photos of yourself: face clearly visible, no filters." },
+  noAi: { ru: "Чтобы оформить заказ, нажмите «💎 Тарифы» и выберите тариф. Дальше я подскажу каждый шаг.", uz: "Buyurtma uchun «💎 Tariflar» tugmasini bosing.", en: "To order, tap «💎 Prices» and choose a tariff." },
   pay: { ru: "Оплатить через Payme", uz: "Payme orqali to'lash", en: "Pay with Payme" },
   payText: { ru: "Заказ готов к оплате. Сумма: ", uz: "Buyurtma to'lovga tayyor. Summa: ", en: "Ready for payment. Amount: " },
   slow: { ru: "Слишком много сообщений, подождите минуту 🙏", uz: "Juda ko'p xabar, bir daqiqa kuting 🙏", en: "Too many messages, please wait a minute 🙏" },
@@ -96,6 +100,25 @@ async function takeReceipt(chatId: number, order: Order, fileId: string, l: Lang
   }
 }
 
+async function sendStylePicker(chatId: number, orderId: string, l: Lang, editId: number | null) {
+  const o = (await one<Order>(`SELECT * FROM orders WHERE id=$1`, [orderId]))!;
+  const t = (await getTariff(o.tariff_code))!;
+  const styles = await listStyles(t.kind);
+  const title = (x: { title_ru: string; title_uz: string; title_en: string }) => (l === "uz" ? x.title_uz : l === "en" ? x.title_en : x.title_ru);
+  const kb = {
+    inline_keyboard: [
+      ...styles.map((x) => [{ text: `${o.style_codes.includes(x.code) ? "✅ " : ""}${title(x)}`, callback_data: `st:${o.id}:${x.code}` }]),
+      [{ text: `${l === "uz" ? "Tayyor" : l === "en" ? "Done" : "Готово"} (${o.style_codes.length}/${t.styles})`, callback_data: `sd:${o.id}` }],
+    ],
+  };
+  const text = `${t.name}: ${tr("pickStyles", l)}`;
+  if (editId) {
+    const { tg } = await import("./api");
+    return tg("editMessageReplyMarkup", { chat_id: chatId, message_id: editId, reply_markup: kb }).catch(() => {});
+  }
+  return sendMessage(chatId, text, { reply_markup: kb });
+}
+
 export async function handleUpdate(u: any) {
   if (u.callback_query) return handleCallback(u.callback_query);
   const msg = u.message;
@@ -149,8 +172,14 @@ export async function handleUpdate(u: any) {
       return sendMessage(chatId, tr("photoSaved", l), { reply_markup: { inline_keyboard: [[{ text: "💳 " + tr("pay", l), callback_data: `pay:${order.id}` }]] } });
     }
     if (msg.text) {
-      await sendMessage(chatId, "…").catch(() => {});
-      const text = await reply({ channel: "telegram", externalId: String(chatId), customerId: cust.id, lang: l }, msg.text);
+      if (await getSecret("anthropic_api_key")) await sendMessage(chatId, "…").catch(() => {});
+      let text: string;
+      try {
+        text = await reply({ channel: "telegram", externalId: String(chatId), customerId: cust.id, lang: l }, msg.text);
+      } catch (e) {
+        if (!(e instanceof IntegrationNotConfigured) && !(e instanceof SpendBlocked)) throw e;
+        return sendMessage(chatId, tr("noAi", l), menu(l));
+      }
       return sendMessage(chatId, text);
     }
   } catch (e) {
@@ -170,7 +199,32 @@ async function handleCallback(cb: any) {
   const data: string = cb.data ?? "";
   if (data === "tariffs") {
     const ts = await listTariffs();
-    await sendMessage(chatId, ts.map((t) => `• ${t.name} — ${formatUzs(t.price_uzs)}: ${t.photos} фото, образов: ${t.styles}`).join("\n") + "\n\nНапишите, какой тариф и образ вам интересен.");
+    await sendMessage(chatId, ts.map((t) => `• ${t.name} — ${formatUzs(t.price_uzs)}: ${t.photos} фото, образов: ${t.styles}`).join("\n") + "\n\nВыберите тариф:", {
+      reply_markup: { inline_keyboard: ts.map((t) => [{ text: `${t.name} — ${formatUzs(t.price_uzs)}`, callback_data: `tf:${t.code}` }]) },
+    });
+  } else if (data.startsWith("tf:")) {
+    const t = await getTariff(data.slice(3));
+    if (t) {
+      const o = await createOrder({ customerId: cust.id, tariffCode: t.code, styleCodes: [], channel: "telegram" });
+      await q(`UPDATE orders SET style_codes='{}' WHERE id=$1`, [o.id]);
+      await sendStylePicker(chatId, o.id, l, null);
+    }
+  } else if (data.startsWith("st:") || data.startsWith("sd:")) {
+    const [kind, orderId, code] = data.split(":");
+    const o = await one<Order>(`SELECT * FROM orders WHERE id=$1 AND customer_id=$2 AND status='draft'`, [orderId, cust.id]);
+    if (o) {
+      const t = (await getTariff(o.tariff_code))!;
+      const valid = (await listStyles(t.kind)).map((x) => x.code);
+      let chosen = o.style_codes.filter((c) => valid.includes(c));
+      if (kind === "st" && valid.includes(code)) {
+        chosen = chosen.includes(code) ? chosen.filter((c) => c !== code) : chosen.length < t.styles ? [...chosen, code] : chosen;
+        await q(`UPDATE orders SET style_codes=$2 WHERE id=$1`, [o.id, chosen]);
+        await sendStylePicker(chatId, o.id, l, cb.message?.message_id ?? null);
+      } else if (kind === "sd") {
+        if (!chosen.length) await q(`UPDATE orders SET style_codes=$2 WHERE id=$1`, [o.id, [valid[0]]]);
+        await sendMessage(chatId, tr("sendPhotos", l));
+      }
+    }
   } else if (data === "orders") {
     const rows = await q(`SELECT number, tariff_code, status FROM orders WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 5`, [cust.id]);
     await sendMessage(chatId, rows.length ? rows.map((r) => `№${r.number} ${r.tariff_code}: ${r.status}`).join("\n") : "Заказов пока нет.");
