@@ -1,0 +1,37 @@
+{
+  "_readme": "Instagram queue. Add an entry (unique slug, kind reel|post, media = /ig/<file> in public/ig or a public https URL, at = ISO time with +05:00) and push: the server adds new slugs on its next run and publishes them when due. Editing an entry that is already in the database changes nothing; use the admin page /admin/content.",
+  "posts": [
+    {
+      "slug": "reel4-kare-yoki-uzun",
+      "kind": "reel",
+      "title": "Kare yoki uzun soch?",
+      "media": "/ig/reel4-kare-yoki-uzun.mp4",
+      "at": "2026-12-22T19:00:00+05:00",
+      "caption": "Qaysi biri sizga ko‘proq yarashadi — 1 yoki 2? Izohda yozing 👇\nIkkalasi ham sun’iy intellekt bilan bitta selfidan yaratilgan. O‘z rasmingizda sinab ko‘ring: Telegram @nur_beauty_ai_uz_bot · 49 000 so‘mdan\n\nКакой образ вам больше идёт — 1 или 2? Пишите в комментариях 👇\nПримерьте на своём фото: @nur_beauty_ai_uz_bot\n\nRasmlar sun’iy intellekt yordamida yaratilgan\n#kare #sochrangi #sochboyash #toshkent #ozbekiston #каре #окрашиваниеволос #ташкент #nurbeautyai"
+    },
+    {
+      "slug": "reel5-svadebnyj-obraz",
+      "kind": "reel",
+      "title": "Скоро свадьба?",
+      "media": "/ig/reel5-svadebnyj-obraz.mp4",
+      "at": "2026-12-23T19:00:00+05:00",
+      "caption": "Скоро свадьба? 💍 Посмотрите на себя в образе невесты заранее: платье, причёска и макияж — на вашем фото, по одному селфи.\nУдобно, чтобы выбрать образ и показать стилисту.\nЗаказ: Telegram 👉 @nur_beauty_ai_uz_bot · от 49 000 сум\n\nTo‘yingiz yaqinmi? Kelin obrazingizni oldindan ko‘ring 💍 Telegram: @nur_beauty_ai_uz_bot\n\nФото созданы ИИ · AI namuna\n#свадьбаташкент #невеста #toy #kelin #свадебныйобраз #ташкент #tashkent #nurbeautyai"
+    },
+    {
+      "slug": "reel6-delovoj-portret",
+      "kind": "reel",
+      "title": "Фото для резюме",
+      "media": "/ig/reel6-delovoj-portret.mp4",
+      "at": "2026-12-24T19:00:00+05:00",
+      "caption": "Нужно фото для резюме, LinkedIn или визитки? 💼 Деловой портрет по одному селфи — без фотостудии и примерок одежды.\nTelegram 👉 @nur_beauty_ai_uz_bot · от 49 000 сум\n\nRezyume uchun professional rasm — bitta selfidan 💼 Telegram: @nur_beauty_ai_uz_bot\n\nФото созданы ИИ · AI namuna\n#резюме #деловойпортрет #linkedin #ташкент #rezyume #ishqidirish #tashkent #nurbeautyai"
+    },
+    {
+      "slug": "reel7-7-obrazov",
+      "kind": "reel",
+      "title": "1 селфи = 7 образов",
+      "media": "/ig/reel7-7-obrazov.mp4",
+      "at": "2026-12-25T19:00:00+05:00",
+      "caption": "1 селфи = 7 образов ✨ Студия, атлас, деловой портрет, невеста, новый цвет волос, каре и вечерний макияж.\nКакой хотите вы? Напишите номер в комментариях 👇\nЗаказ: @nur_beauty_ai_uz_bot · от 49 000 сум\n\nBitta selfi — 7 xil obraz ✨ Qaysi biri yoqdi? Izohda raqamini yozing 👇\n\nФото созданы ИИ · Rasmlar sun’iy intellekt yordamida yaratilgan\n#fotosessiya #нейрофотосессия #ташкент #tashkent #uzbekistan #beforeafter #nurbeautyai"
+    }
+  ]
+}

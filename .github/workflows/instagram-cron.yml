@@ -1,0 +1,20 @@
+name: Instagram autopublish
+# Wakes the free Render server and publishes Instagram posts that are due.
+# Times are UTC: 04:05 = 09:05 Tashkent, 14:05-16:05 = 19:05-21:05 Tashkent.
+# Scheduled workflows only run from the default branch (main).
+on:
+  schedule:
+    - cron: "5 4,14,15,16 * * *"
+  workflow_dispatch:
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Wake the server and publish due posts
+        run: |
+          for i in 1 2 3; do
+            if curl -fsS --max-time 240 https://nur-beauty-ai.onrender.com/api/cron/instagram; then echo; exit 0; fi
+            echo "attempt $i failed, retrying"; sleep 30
+          done
+          exit 1

@@ -103,6 +103,38 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
         await queue("generation").resume();
         return json({ ok: true });
       }
+      case "autopublish": {
+        await setSetting("autopublish_instagram", b.on === true || b.on === "true", actor);
+        return json({ ok: true });
+      }
+      case "content-add": {
+        const kind = b.kind === "post" ? "post" : "reel";
+        const caption = String(b.caption ?? "").trim();
+        const media = String(b.media ?? "").trim();
+        if (!caption || caption.length > 2200) return json({ error: "caption: 1-2200 characters" }, 400);
+        if (!/^(https:\/\/|\/)/.test(media)) return json({ error: "media: https URL or /ig/file" }, 400);
+        const at = b.at ? new Date(`${b.at}:00+05:00`) : new Date();
+        if (isNaN(at.getTime())) return json({ error: "bad time" }, 400);
+        const r = await one(
+          `INSERT INTO content_posts(kind, lang, caption, asset_url, title, scheduled_for, status) VALUES ($1,'ru+uz',$2,$3,$4,$5,'approved') RETURNING id`,
+          [kind, caption, media, String(b.title ?? "").slice(0, 120) || null, at],
+        );
+        await audit(actor, "content.add", r!.id, { kind, media, at });
+        return json({ ok: true });
+      }
+      case "content-now":
+        await q(`UPDATE content_posts SET scheduled_for=now(), next_try_at=NULL WHERE id=$1 AND status='approved'`, [String(b.id)]);
+        await queue("publisher").add("run", {}, { removeOnComplete: 100, removeOnFail: 100 });
+        await audit(actor, "content.now", String(b.id));
+        return json({ ok: true });
+      case "content-cancel":
+        await q(`UPDATE content_posts SET status='cancelled', updated_at=now() WHERE id=$1 AND status IN ('approved','draft','failed')`, [String(b.id)]);
+        await audit(actor, "content.cancel", String(b.id));
+        return json({ ok: true });
+      case "content-retry":
+        await q(`UPDATE content_posts SET status='approved', attempts=0, next_try_at=NULL, error=NULL, container_id=NULL, updated_at=now() WHERE id=$1 AND status IN ('failed','cancelled')`, [String(b.id)]);
+        await audit(actor, "content.retry", String(b.id));
+        return json({ ok: true });
       case "payme-mode": {
         const live = b.mode === "live";
         if (live) {
