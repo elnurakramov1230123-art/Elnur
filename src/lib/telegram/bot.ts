@@ -110,6 +110,17 @@ export async function handleUpdate(u: any) {
       await q(`INSERT INTO funnel_events(customer_id, step, channel, utm) VALUES ($1,'visit','telegram',$2)`, [cust.id, JSON.stringify({ start: msg.text.slice(7) || null })]);
       return sendMessage(chatId, tr("hello", l), menu(l));
     }
+    if (msg.text === "/admin" || msg.text === "/login") {
+      const owner = await getSecret("telegram_owner_chat_id");
+      if (owner && String(chatId) === owner && String(msg.from?.id) === owner) {
+        const { issueAdminResetLinks } = await import("../auth/session");
+        const { config } = await import("../config");
+        const links = await issueAdminResetLinks();
+        if (!links.length) return sendMessage(chatId, `Владелец ещё не создан: ${config().APP_URL}/admin/first`);
+        const lines = links.map((x) => `Логин: ${x.email}\nНовый пароль: ${config().APP_URL}/admin/reset?t=${x.token}`);
+        return sendMessage(chatId, `Вход в админку: ${config().APP_URL}/admin/login\n\n${lines.join("\n\n")}\n\nСсылка одноразовая, действует 15 минут. Нужна, только если забыли пароль. Код из приложения-аутентификатора остаётся прежним.`);
+      }
+    }
     if (msg.text === "/delete_my_photos") {
       const orders = await q<{ id: string }>(`SELECT id FROM orders WHERE customer_id=$1`, [cust.id]);
       for (const o of orders) await deleteOrderFiles(o.id, "all", `customer:${cust.id}`);

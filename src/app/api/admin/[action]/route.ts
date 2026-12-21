@@ -33,6 +33,13 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
       const r = await bootstrapFirstAdmin(String(b.token ?? ""), String(b.email ?? ""), String(b.password ?? ""));
       return "ok" in r ? json(r) : json(r, r.error === "already_set_up" ? 409 : 400);
     }
+    if (action === "reset-password") {
+      if (!(await allow(`admin-reset:${ip}`, 10, 3600))) return json({ error: "rate_limited" }, 429);
+      const b = await req.json();
+      const { resetAdminPassword } = await import("@/lib/auth/session");
+      const r = await resetAdminPassword(String(b.token ?? ""), String(b.password ?? ""));
+      return "ok" in r ? json(r) : json(r, 400);
+    }
     if (action === "totp-enroll") {
       const r = await beginTotpEnrolment();
       if (!r) return json({ error: "forbidden" }, 403);

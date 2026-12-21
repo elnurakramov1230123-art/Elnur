@@ -130,3 +130,36 @@ export async function hasAnyAdmin() {
   const r = await one(`SELECT 1 FROM admins LIMIT 1`);
   return !!r;
 }
+
+// ---------- password recovery via the owner's Telegram ----------
+// The link is sent only to telegram_owner_chat_id (checked by the bot). It is
+// single-use, lives 15 minutes, and changes only the password: 2FA stays on.
+export async function issueAdminResetLinks() {
+  const admins = await q<{ id: string; email: string }>(`SELECT id, email FROM admins ORDER BY created_at`);
+  await q(`DELETE FROM admin_reset_tokens WHERE expires_at < now() OR used_at IS NOT NULL`);
+  const out: { email: string; token: string }[] = [];
+  for (const a of admins) {
+    const token = randomToken();
+    await q(`INSERT INTO admin_reset_tokens(token_hash, admin_id, expires_at) VALUES ($1,$2, now() + interval '15 minutes')`, [sha256(token), a.id]);
+    out.push({ email: a.email, token });
+  }
+  await audit("owner:telegram", "admin.reset_link_issued", null, { count: out.length });
+  return out;
+}
+
+export async function resetAdminPassword(token: string, password: string) {
+  if (password.length < 12) return { error: "weak" as const };
+  const { tx } = await import("../db");
+  return tx(async (c) => {
+    const r = await c.query<{ admin_id: string; email: string }>(
+      `UPDATE admin_reset_tokens t SET used_at=now() FROM admins a
+       WHERE t.token_hash=$1 AND t.used_at IS NULL AND t.expires_at > now() AND a.id=t.admin_id
+       RETURNING t.admin_id, a.email`, [sha256(token)]);
+    const row = r.rows[0];
+    if (!row) return { error: "bad_token" as const };
+    await c.query(`UPDATE admins SET password_hash=$2 WHERE id=$1`, [row.admin_id, await hashPassword(password)]);
+    await c.query(`DELETE FROM admin_sessions WHERE admin_id=$1`, [row.admin_id]);
+    await audit(`admin:${row.email}`, "admin.password_reset", null, {}, c);
+    return { ok: true as const, email: row.email };
+  });
+}

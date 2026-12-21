@@ -22,4 +22,19 @@ describe("first owner bootstrap", () => {
     delete process.env.ADMIN_BOOTSTRAP_TOKEN;
     resetConfigForTests();
   });
+
+  it("reset link: one-time, changes password, keeps 2FA", async () => {
+    const { issueAdminResetLinks, resetAdminPassword, adminPasswordLogin } = await import("../src/lib/auth/session");
+    const { one } = await import("../src/lib/db");
+    await one(`UPDATE admins SET totp_enabled=true`);
+    const links = await issueAdminResetLinks();
+    expect(links.map((l) => l.email)).toEqual(["a@b.cc"]);
+    expect(await resetAdminPassword("nope", "new-long-password")).toEqual({ error: "bad_token" });
+    expect(await resetAdminPassword(links[0].token, "short")).toEqual({ error: "weak" });
+    expect(await resetAdminPassword(links[0].token, "new-long-password")).toEqual({ ok: true, email: "a@b.cc" });
+    expect(await resetAdminPassword(links[0].token, "another-long-pass")).toEqual({ error: "bad_token" });
+    const a = await one<{ totp_enabled: boolean }>(`SELECT totp_enabled FROM admins`);
+    expect(a!.totp_enabled).toBe(true);
+    void adminPasswordLogin;
+  });
 });
