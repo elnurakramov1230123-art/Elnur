@@ -6,6 +6,18 @@ import { resultFiles } from "../imagegen/pipeline";
 import { checkoutUrl } from "../payments/payme";
 import { config } from "../config";
 
+async function igTemplate(): Promise<string> {
+  // Prices come from the tariffs table, so the reply follows any price change.
+  const { listTariffs } = await import("../catalog");
+  const list = (await listTariffs()).map((t) => `${t.name} ${Number(t.price_uzs).toLocaleString("ru-RU")}`).join(", ");
+  return (
+    "Здравствуйте! 🤍 Это NUR Beauty AI: AI-фотосессии и примерка образов.\n" +
+    `Тарифы (сум): ${list}.\n` +
+    "Заказ и оплата в нашем Telegram-боте: https://t.me/nur_beauty_ai_uz_bot\n" +
+    "Salom! Buyurtma Telegram-botda: https://t.me/nur_beauty_ai_uz_bot"
+  );
+}
+
 async function instagram(kind: string, data: any) {
   const { graph } = await import("../meta/graph");
   const { reply } = await import("../ai/assistant");
@@ -14,7 +26,16 @@ async function instagram(kind: string, data: any) {
       `INSERT INTO customers(instagram_user_id) VALUES ($1) ON CONFLICT (instagram_user_id) DO UPDATE SET instagram_user_id=EXCLUDED.instagram_user_id RETURNING id, lang`,
       [String(data.from)],
     );
-    const text = await reply({ channel: "instagram", externalId: String(data.from), customerId: cust!.id, lang: cust!.lang }, data.text);
+    let text: string;
+    try {
+      text = await reply({ channel: "instagram", externalId: String(data.from), customerId: cust!.id, lang: cust!.lang }, data.text);
+    } catch (e) {
+      const { IntegrationNotConfigured } = await import("../secrets");
+      const { SpendBlocked } = await import("../spend");
+      if (!(e instanceof IntegrationNotConfigured) && !(e instanceof SpendBlocked)) throw e;
+      // No AI yet (no Claude key or AI spend blocked): answer with a fixed template.
+      text = await igTemplate();
+    }
     const pageId = await getSecret("meta_page_id");
     // Reply only inside the 24h window opened by the customer's message (Meta policy).
     await graph(`${pageId}/messages`, { method: "POST", params: { recipient: { id: data.from }, messaging_type: "RESPONSE", message: { text: text.slice(0, 1000) } } });
