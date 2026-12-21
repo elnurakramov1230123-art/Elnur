@@ -115,3 +115,18 @@ describe("instagram publisher", () => {
     expect(calls.find((c) => c.path === "1784/media")!.params).toMatchObject({ image_url: "https://cdn.example/x.jpg" });
   });
 });
+
+describe("instagram publisher, revoked token", () => {
+  beforeEach(async () => {
+    await resetDb();
+    await setSecret("meta_access_token", "tok", "test");
+    await setSecret("instagram_user_id", "1784", "test");
+    setGraphFetch(async () => new Response(JSON.stringify({ error: { message: "Error validating access token", code: 190 } }), { status: 400 }));
+  });
+  afterAll(teardown);
+  it("keeps the post queued without using up attempts", async () => {
+    await addPost("tok");
+    expect((await runPublisher()).failed).toEqual(["tok"]);
+    expect(await one(`SELECT status, attempts FROM content_posts WHERE slug='tok'`)).toMatchObject({ status: "approved", attempts: 0 });
+  });
+});

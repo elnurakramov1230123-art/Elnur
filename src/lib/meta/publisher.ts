@@ -111,6 +111,15 @@ async function finish(ig: string, p: Post, container: string, maxWaitMs: number)
 
 async function failed(p: Post, e: unknown) {
   const msg = (e instanceof GraphError ? `${e.message} ${JSON.stringify(e.body ?? "")}` : String((e as Error)?.message ?? e)).slice(0, 1000);
+  // Expired or revoked token (Graph error 190): not the post's fault. Keep it queued,
+  // retry hourly, and tell the owner at most once a day.
+  if (e instanceof GraphError && (e.body as any)?.code === 190) {
+    await q(`UPDATE content_posts SET status='approved', error=$2, container_id=NULL, next_try_at=now() + interval '1 hour', updated_at=now() WHERE id=$1`, [p.id, msg]);
+    if (await redis().set("alert:ig-token", "1", "EX", 86_400, "NX"))
+      await enqueueNotify("owner_alert", { text: "Instagram: ключ доступа Meta больше не действует (Facebook сбросил сессию). Публикации ждут в очереди, пока ключ не обновят в «Мастере подключения»." });
+    await audit("agent:publisher", "content.token_invalid", p.id, { slug: p.slug });
+    return;
+  }
   const attempts = p.attempts + 1;
   if (attempts >= MAX_ATTEMPTS) {
     await q(`UPDATE content_posts SET status='failed', attempts=$2, error=$3, container_id=NULL, updated_at=now() WHERE id=$1`, [p.id, attempts, msg]);
