@@ -148,4 +148,16 @@ describe("AI photographer pipeline", () => {
     await setSecret("imagegen_api_key", "test-key", "test");
     expect(await runGeneration(o.id)).toMatchObject({ status: "delivered" });
   });
+
+  it("without the Claude key, photos are made but wait for the owner's review instead of going to the client", async () => {
+    await q(`DELETE FROM integration_secrets WHERE name='anthropic_api_key'`);
+    const o = await paid("MINI");
+    const r = await runGeneration(o.id);
+    expect(r).toMatchObject({ status: "qa_failed", failed: 0 });
+    expect(r.made).toBeGreaterThan(0);
+    expect((await getOrder(o.id))!.status).toBe("qa_failed");
+    const e = await q(`SELECT 1 FROM escalations WHERE kind='keys_missing' AND order_id=$1`, [o.id]);
+    expect(e.length).toBe(0);
+    await setSecret("anthropic_api_key", "test-key", "test");
+  });
 });

@@ -49,6 +49,7 @@ async function instagram(kind: string, data: any) {
 export async function notify(kind: string, data: any) {
   if (kind === "ig_message" || kind === "ig_comment") return instagram(kind, data);
   if (kind === "card_receipt") return cardReceiptToOwner(data.paymentId);
+  if (kind === "owner_review") return resultsToOwner(data.orderId);
   if (kind === "owner_alert" || kind === "owner_report") {
     const chat = await getSecret("telegram_owner_chat_id");
     if (chat) await sendMessage(chat, String(data.text).slice(0, 4000));
@@ -84,6 +85,22 @@ export async function notify(kind: string, data: any) {
     const url = await checkoutUrl(full!, o.lang);
     if (url) await sendMessage(chat, `Напоминаем: заказ №${o.number} ждёт оплаты. Если передумали — ничего делать не нужно, фото удалятся автоматически.`, { reply_markup: { inline_keyboard: [[{ text: "Оплатить через Payme", url }]] } });
   }
+}
+
+/** Without automatic QA the owner sees the photos first and decides: send to the client or redo. */
+async function resultsToOwner(orderId: string) {
+  const owner = await getSecret("telegram_owner_chat_id");
+  const o = await one<{ id: string; number: string }>(`SELECT id, number FROM orders WHERE id=$1`, [orderId]);
+  if (!owner || !o) return;
+  const photos = [];
+  for (const f of await resultFiles(o)) {
+    const r = await readOrderFile(o.id, f.id);
+    if (r) photos.push(r);
+  }
+  await sendPhotos(owner, photos, `Заказ №${o.number}: проверьте фото`);
+  await sendMessage(owner, `Заказ №${o.number}: отправить эти фото клиенту?`, {
+    reply_markup: { inline_keyboard: [[{ text: "✅ Отправить клиенту", callback_data: `qaok:${o.id}` }, { text: "🔁 Переделать", callback_data: `qano:${o.id}` }]] },
+  });
 }
 
 /** Receipt goes to the owner with Confirm/Reject. Without an owner chat it waits in the admin panel. */

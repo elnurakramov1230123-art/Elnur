@@ -38,7 +38,10 @@ export async function runGeneration(orderId: string): Promise<Outcome> {
   if (!["paid", "qa_failed", "generating"].includes(o0.status)) return { status: "skipped", made: 0, failed: 0 };
   // Without the image or QA keys the order stays "paid" (nothing is lost); the director
   // re-queues it every hour, so it starts by itself once the owner adds the keys.
-  const missing = [(await getSecret("imagegen_api_key")) ? null : "fal.ai", (await getSecret("anthropic_api_key")) ? null : "Claude"].filter(Boolean);
+  // Claude only does the automatic quality check. Without it the owner checks the photos
+  // in Telegram before the client gets them, so only the image key is required.
+  const autoQa = !!(await getSecret("anthropic_api_key"));
+  const missing = [(await getSecret("imagegen_api_key")) ? null : "fal.ai"].filter(Boolean);
   if (missing.length) {
     if (o0.status !== "paid") await tx((c) => transition(c, orderId, "paid", "agent:photographer", { waiting_for: missing }));
     const seen = await one(`SELECT 1 FROM escalations WHERE kind='keys_missing' AND order_id=$1`, [orderId]);
@@ -94,7 +97,9 @@ export async function runGeneration(orderId: string): Promise<Outcome> {
         continue;
       }
       const out = gen.images[0];
-      const verdict = await checkResult(orderId, sources[0], out, style.title_en);
+      const verdict = autoQa
+        ? await checkResult(orderId, sources[0], out, style.title_en)
+        : { pass: true, same_person_likely: true, anatomy_ok: true, face_artifacts: false, realism_score: 0, notes: "owner review (no auto QA)" };
       await audit("agent:photographer", "generation.qa", orderId, { slot, attempt, pass: verdict.pass, score: verdict.realism_score, notes: verdict.notes });
       if (verdict.pass) {
         const saved = await saveOrderFile(orderId, "result", out.data, style.code);
@@ -106,6 +111,12 @@ export async function runGeneration(orderId: string): Promise<Outcome> {
     if (!ok) failed++;
   }
 
+  if (failed === 0 && !autoQa) {
+    // Owner approves in Telegram (qaok/qano buttons) before anything reaches the client.
+    await tx((c) => transition(c, orderId, "qa_failed", "agent:photographer", { made, review: "owner" }));
+    await enqueueNotify("owner_review", { orderId }, `review-${orderId}-${run}`);
+    return { status: "qa_failed", made, failed };
+  }
   if (failed === 0) {
     await tx((c) => transition(c, orderId, "delivered", "agent:photographer", { made }));
     await enqueueNotify("order_ready", { orderId }, `ready-${orderId}-${run}`);

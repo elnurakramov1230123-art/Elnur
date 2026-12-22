@@ -194,6 +194,7 @@ async function handleCallback(cb: any) {
   if (!chatId) return;
   const data0: string = cb.data ?? "";
   if (data0.startsWith("cardok:") || data0.startsWith("cardno:")) return ownerCardDecision(cb, chatId, data0);
+  if (data0.startsWith("qaok:") || data0.startsWith("qano:")) return ownerReviewDecision(cb, chatId, data0);
   const cust = await customerFor(chatId, cb.from);
   const l = cust.lang;
   const data: string = cb.data ?? "";
@@ -240,6 +241,36 @@ async function handleCallback(cb: any) {
 }
 
 /** Only the owner's own chat may confirm a transfer; anyone else is ignored. */
+async function ownerReviewDecision(cb: any, chatId: number, data: string) {
+  const { tg, clearButtons } = await import("./api");
+  const owner = await getSecret("telegram_owner_chat_id");
+  if (!owner || String(chatId) !== owner || String(cb.from?.id) !== owner) {
+    await tg("answerCallbackQuery", { callback_query_id: cb.id, text: "Нет доступа" }).catch(() => {});
+    return;
+  }
+  const [kind, id] = data.split(":");
+  const { tx: dbTx } = await import("../db");
+  const { transition } = await import("../orders");
+  const { enqueueNotify, enqueueGeneration } = await import("../queue");
+  const { audit } = await import("../audit");
+  const o = await one<{ status: string }>(`SELECT status FROM orders WHERE id=$1`, [id]);
+  let note: string;
+  if (!o || o.status !== "qa_failed") note = "Этот заказ уже обработан.";
+  else if (kind === "qaok") {
+    await dbTx((c) => transition(c, id, "delivered", `owner:telegram:${chatId}`, { review: "approved" }));
+    await enqueueNotify("order_ready", { orderId: id }, `ready-${id}-owner`);
+    await audit(`owner:telegram:${chatId}`, "order.review_approved", id);
+    note = "✅ Фото отправлены клиенту.";
+  } else {
+    await q(`UPDATE order_files SET deleted_at=now() WHERE order_id=$1 AND role='result' AND deleted_at IS NULL`, [id]);
+    await enqueueGeneration(id, `owner-redo-${Date.now()}`);
+    await audit(`owner:telegram:${chatId}`, "order.review_redo", id);
+    note = "🔁 Делаем фото заново, пришлю на проверку.";
+  }
+  await tg("answerCallbackQuery", { callback_query_id: cb.id }).catch(() => {});
+  if (cb.message?.message_id) await clearButtons(chatId, cb.message.message_id, note);
+}
+
 async function ownerCardDecision(cb: any, chatId: number, data: string) {
   const { tg, clearButtons } = await import("./api");
   const owner = await getSecret("telegram_owner_chat_id");
