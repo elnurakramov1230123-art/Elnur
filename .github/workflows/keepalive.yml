@@ -1,0 +1,14 @@
+name: Keep server awake
+# The free Render server sleeps after 15 min without visitors, and then the
+# Telegram bot answers late or not at all. A ping every ~10 min keeps it awake.
+# One free web service running all month fits Render's 750 free hours.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - run: curl -fsS --max-time 180 https://nur-beauty-ai.onrender.com/api/health || true
