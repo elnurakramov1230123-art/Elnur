@@ -1,0 +1,45 @@
+# Render Blueprint — free demo/test server for NUR Beauty AI.
+# Deploy: https://render.com/deploy?repo=https://github.com/elnurakramov1230123-art/Elnur
+# Free plan limits: the web service sleeps after 15 min idle (~1 min to wake),
+# files are lost on restart, the free Postgres expires after 30 days.
+# For real customers switch the plans to paid ones and add a persistent disk (docs/DEPLOY.md).
+services:
+  - type: web
+    name: nur-beauty-ai
+    runtime: node
+    plan: free
+    region: frankfurt
+    autoDeployTrigger: commit
+    buildCommand: npm ci && npm run build
+    startCommand: sh scripts/render-start.sh
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: nur-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: nur-redis
+          property: connectionString
+      - key: MASTER_KEY
+        generateValue: true
+      - key: ADMIN_BOOTSTRAP_TOKEN
+        generateValue: true
+      - key: HARD_SPEND_CAP_USD
+        value: "0"
+      - key: STORAGE_DIR
+        value: /tmp/nur-storage
+  - type: keyvalue
+    name: nur-redis
+    plan: free
+    region: frankfurt
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
+databases:
+  - name: nur-db
+    plan: free
+    region: frankfurt
